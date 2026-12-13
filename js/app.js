@@ -18,6 +18,7 @@ import { formatDistance, inverse, toMils } from './geo/measure.js';
 import { $, coord, h, icon } from './ui/dom.js';
 import { copyText, download, toast } from './ui/feedback.js';
 import { createMap } from './ui/map.js';
+import { openSnapshotSheet } from './ui/snapshot-sheet.js';
 import {
   closeSheet,
   examplesTable,
@@ -669,6 +670,20 @@ function initMap() {
     onMove: (key, lat, lon) => {
       edit((ed) => (ed.overrides[key] = { ...ed.overrides[key], lat, lon }));
       toast('המיקום עודכן');
+    },
+    onSnapshot: (bounds, viewZoom) => {
+      const format = getFormat(settings.format);
+      // Links make poor map labels; label points in decimal degrees instead.
+      const describe = format.id === 'google' || format.id === 'waze' ? getFormat('wgs84').format : format.format;
+      openSnapshotSheet({
+        bounds,
+        viewZoom,
+        map: map.snapshotContext(),
+        points: state.points,
+        describe,
+        fileName: exportName(state.points),
+        onClose: () => map.clearSelection(),
+      });
     },
     onAdd: (lat, lon) => {
       const [added] = addExtra([{ name: `נקודה ${state.points.length + 1}`, lat, lon }], 'map');

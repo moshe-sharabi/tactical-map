@@ -1,7 +1,7 @@
 // Service worker: makes the app work offline after the first visit.
 // App files: network first (so updates arrive), falling back to the cache when offline.
 // Map tiles and other third-party requests are not cached.
-const CACHE = 'tactical-map-v2.0.0';
+const CACHE = 'tactical-map-v2.1.0';
 
 const APP_SHELL = [
   './',
@@ -15,6 +15,8 @@ const APP_SHELL = [
   'js/core/formats.js',
   'js/core/geometry.js',
   'js/core/io.js',
+  'js/core/layers.js',
+  'js/core/snapshot.js',
   'js/core/links.js',
   'js/core/parse.js',
   'js/core/points.js',
@@ -28,6 +30,8 @@ const APP_SHELL = [
   'js/ui/dom.js',
   'js/ui/feedback.js',
   'js/ui/map.js',
+  'js/ui/snapshot.js',
+  'js/ui/snapshot-sheet.js',
   'js/ui/sheets.js',
   'js/ui/storage.js',
   'data/bereshit-polygons.js',
