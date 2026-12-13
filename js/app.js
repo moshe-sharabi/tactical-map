@@ -1,0 +1,773 @@
+import BERESHIT_POLYGONS from '../data/bereshit-polygons.js';
+import {
+  FORMATS,
+  allRepresentations,
+  appleMapsUrl,
+  convertMessage,
+  getFormat,
+  googleMapsUrl,
+  govmapUrl,
+  segmentsToText,
+  wazeUrl,
+} from './core/formats.js';
+import { EXPORTERS, exportName, importFile } from './core/io.js';
+import { parseText } from './core/parse.js';
+import { buildPoints, emptyEdits, newExtraKey, pruneEdits } from './core/points.js';
+import { decodeShareHash, encodeShareHash } from './core/share.js';
+import { formatDistance, inverse, toMils } from './geo/measure.js';
+import { $, coord, h, icon } from './ui/dom.js';
+import { copyText, download, toast } from './ui/feedback.js';
+import { createMap } from './ui/map.js';
+import {
+  closeSheet,
+  examplesTable,
+  openExportSheet,
+  openHelpSheet,
+  openHistorySheet,
+  openMenuSheet,
+} from './ui/sheets.js';
+import { addToHistory, loadSession, loadSettings, saveSession, saveSettings } from './ui/storage.js';
+
+/* ================================== state ================================= */
+
+const settings = loadSettings();
+
+const state = {
+  text: '',
+  /** @type {import('./core/parse.js').ParseResult} */
+  parsed: { detections: [], unresolved: [] },
+  edits: emptyEdits(),
+  /** @type {import('./core/points.js').WorkingPoint[]} */
+  points: [],
+  tab: 'points',
+  expanded: /** @type {string|null} */ (null),
+  selected: /** @type {string|null} */ (null),
+  me: /** @type {{lat: number, lon: number}|null} */ (null),
+  elevations: new Map(),
+};
+
+const input = /** @type {HTMLTextAreaElement} */ ($('input'));
+let map = null;
+
+/* ================================== theme ================================= */
+
+const THEME_ORDER = ['light', 'dark', 'night'];
+const THEME_NAMES = { light: 'בהירה', dark: 'כהה', night: 'לילה' };
+const THEME_ICONS = { light: 'sun', dark: 'moon', night: 'moon-star' };
+const prefersDark = matchMedia('(prefers-color-scheme: dark)');
+
+function resolvedTheme() {
+  if (settings.theme !== 'auto') return settings.theme;
+  return prefersDark.matches ? 'dark' : 'light';
+}
+
+function applyTheme() {
+  const theme = resolvedTheme();
+  document.documentElement.dataset.theme = theme;
+  const btn = $('themeBtn');
+  btn.replaceChildren(icon(THEME_ICONS[theme]));
+  btn.title = `ערכת תצוגה: ${THEME_NAMES[theme]}`;
+  document
+    .querySelector('meta[name="theme-color"]')
+    .setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--surface').trim());
+  map?.refreshTheme();
+}
+
+prefersDark.addEventListener('change', () => settings.theme === 'auto' && applyTheme());
+
+function updateSettings(changes) {
+  Object.assign(settings, changes);
+  saveSettings(settings);
+  if ('theme' in changes) applyTheme();
+  if ('mode' in changes || 'format' in changes) renderMessage();
+  if ('format' in changes) {
+    renderFormats();
+    renderPoints();
+  }
+  if ('angle' in changes) {
+    renderPoints();
+    map?.refreshTheme();
+  }
+}
+
+/* ================================== model ================================= */
+
+function recompute() {
+  state.points = buildPoints(state.parsed.detections, state.edits, BERESHIT_POLYGONS);
+  if (state.expanded && !state.points.some((p) => p.key === state.expanded)) state.expanded = null;
+}
+
+let historyTimer = 0;
+let sessionTimer = 0;
+
+function persist() {
+  clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(() => saveSession({ text: state.text, edits: state.edits }), 300);
+}
+
+function setText(text, { fromUser = true } = {}) {
+  state.text = text;
+  if (input.value !== text) input.value = text;
+  state.parsed = parseText(text);
+  state.edits = pruneEdits(state.edits, state.parsed.detections);
+  recompute();
+  render({ fit: true });
+  persist();
+  if (fromUser) {
+    clearTimeout(historyTimer);
+    historyTimer = setTimeout(() => addToHistory(state.text, state.parsed.detections.length), 1500);
+  }
+}
+
+function edit(mutator, { fit = false } = {}) {
+  mutator(state.edits);
+  recompute();
+  render({ fit });
+  persist();
+}
+
+function addExtra(points, origin) {
+  const added = points.map((p) => ({ key: newExtraKey(origin), name: p.name, lat: p.lat, lon: p.lon, origin }));
+  edit((e) => e.extra.push(...added), { fit: true });
+  return added;
+}
+
+/* ================================= render ================================= */
+
+function render({ fit = false } = {}) {
+  renderStatus();
+  renderPoints();
+  renderMessage();
+  renderActions();
+  renderMap(fit);
+}
+
+function renderStatus() {
+  const n = state.points.length;
+  const polygons = new Set(state.points.flatMap((p) => p.polygons));
+  const status = $('status');
+  status.replaceChildren();
+  if (n) {
+    status.append(h('strong', { text: n === 1 ? 'נקודה אחת' : `${n} נקודות` }));
+    if (polygons.size) status.append(` · בראשית ${[...polygons].join(', ')}`);
+  } else if (state.text.trim()) {
+    status.textContent = state.parsed.unresolved.length ? 'קישור מקוצר' : 'לא זוהו נ.צ.';
+  }
+  $('clearBtn').hidden = !state.text && !state.edits.extra.length;
+  $('pointsCount').textContent = n ? String(n) : '';
+}
+
+function renderFormats() {
+  const el = $('formats');
+  el.replaceChildren(
+    ...FORMATS.map((f) =>
+      h('button', {
+        type: 'button',
+        title: f.title,
+        'aria-pressed': String(settings.format === f.id),
+        text: f.label,
+        onclick: () => updateSettings({ format: f.id }),
+      }),
+    ),
+  );
+}
+
+function renderTabs() {
+  $('app').dataset.tab = state.tab;
+  for (const b of document.querySelectorAll('.tabs [data-tab]'))
+    b.setAttribute('aria-selected', String(b.dataset.tab === state.tab));
+  // The map can't measure itself while hidden: resize and frame the points once visible.
+  if (state.tab === 'map')
+    requestAnimationFrame(() => {
+      map?.invalidate();
+      map?.fit();
+    });
+}
+
+function renderActions() {
+  const has = state.points.length > 0;
+  for (const id of ['copyBtn', 'shareBtn', 'exportBtn']) /** @type {HTMLButtonElement} */ ($(id)).disabled = !has;
+}
+
+function renderMap(fit) {
+  if (!map) return;
+  const relevant = new Set(state.points.flatMap((p) => p.polygons));
+  map.update(state.points, {
+    selectedKey: state.selected,
+    polygons: BERESHIT_POLYGONS.filter((p) => relevant.has(p.name)),
+    fit,
+  });
+}
+
+/* ---------------------------------- points --------------------------------- */
+
+function unresolvedNotice() {
+  if (!state.parsed.unresolved.length) return null;
+  return h(
+    'div.notice',
+    { role: 'note' },
+    icon('triangle-alert'),
+    h(
+      'div',
+      null,
+      h('p', {
+        text: 'קישור מקוצר לא מכיל את המיקום, ואפשר לקרוא אותו רק בדפדפן. פתח אותו, העתק את הכתובת המלאה מהדפדפן והדבק אותה כאן.',
+      }),
+      ...state.parsed.unresolved.map((u) =>
+        h(
+          'a.btn-text',
+          { href: u.raw, target: '_blank', rel: 'noopener noreferrer' },
+          h('span.ltr', { dir: 'ltr', text: u.raw }),
+        ),
+      ),
+    ),
+  );
+}
+
+function emptyState() {
+  return h(
+    'div.empty',
+    null,
+    h('h2', { text: 'הדבק הודעה, נ.צ. או קישור' }),
+    h('p', { text: 'כל נ.צ. בהודעה מזוהה אוטומטית, בכל אחד מהפורמטים האלה:' }),
+    examplesTable(),
+    h('p'),
+    h('button.btn', {
+      type: 'button',
+      text: 'נסה עם הודעה לדוגמה',
+      onclick: () =>
+        setText(
+          'נקודת כינוס: 724021/547439\nתצפית - https://maps.google.com/?q=31.9165215,35.1404938\nמעיין 220333/630626',
+        ),
+    }),
+  );
+}
+
+function metaLine(p) {
+  const items = [h('span', { text: p.label })];
+  if (p.polygons.length) items.push(h('span', { text: `בראשית ${p.polygons.join(', ')}` }));
+  if (p.swapped) items.push(h('span', { text: 'סדר הפוך' }));
+  if (p.moved) items.push(h('span', { text: 'הוזז במפה' }));
+  if (p.outside && !p.moved) items.push(h('span.warn', { text: 'מחוץ לישראל, בדוק' }));
+  return h('div.point-meta', null, ...items);
+}
+
+function bearingText(deg) {
+  return settings.angle === 'mils' ? `${Math.round(toMils(deg))} מיל׳` : `${Math.round(deg)}°`;
+}
+
+function legText(from, to) {
+  const { distance, bearing } = inverse(from, to);
+  return `${formatDistance(distance)} · כיוון ${bearingText(bearing)}`;
+}
+
+async function loadElevation(p, target) {
+  const cacheKey = `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+  if (state.elevations.has(cacheKey)) {
+    target.textContent = state.elevations.get(cacheKey);
+    return;
+  }
+  target.textContent = '…';
+  try {
+    const res = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${p.lat}&longitude=${p.lon}`);
+    const data = await res.json();
+    const value = `${Math.round(data.elevation[0])} מ׳ (±30 מ׳)`;
+    state.elevations.set(cacheKey, value);
+    target.textContent = value;
+  } catch {
+    target.textContent = 'לא זמין (צריך חיבור לאינטרנט)';
+  }
+}
+
+function pointDetails(p) {
+  const reps = allRepresentations(p);
+  const facts = [];
+  const prev = state.points[p.index - 2];
+  if (prev) facts.push(['מנקודה ' + prev.index, legText(prev, p)]);
+  if (state.me) facts.push(['ממני', legText(state.me, p)]);
+  const elevation = h('dd', { text: '…' });
+  loadElevation(p, elevation);
+
+  const nameInput = h('input', {
+    type: 'text',
+    value: p.name,
+    'aria-label': 'שם הנקודה',
+    onchange: (e) =>
+      edit((ed) => (ed.overrides[p.key] = { ...ed.overrides[p.key], name: e.target.value.trim() || p.name })),
+  });
+
+  const interpretation =
+    p.interpretations.length > 1
+      ? h(
+          'label.detail-field',
+          null,
+          h('span.field-label', { text: 'זוהה כ' }),
+          h(
+            'select',
+            {
+              onchange: (e) =>
+                edit(
+                  (ed) => {
+                    ed.choices[p.key] = Number(e.target.value);
+                    const o = ed.overrides[p.key];
+                    if (o) ed.overrides[p.key] = { name: o.name };
+                  },
+                  { fit: true },
+                ),
+            },
+            ...p.interpretations.map((it, i) =>
+              h('option', {
+                value: String(i),
+                selected: i === p.choice,
+                text: `${it.label}${it.swapped ? ' (סדר הפוך)' : ''} · ${it.lat.toFixed(4)}, ${it.lon.toFixed(4)}`,
+              }),
+            ),
+          ),
+        )
+      : null;
+
+  return h(
+    'div.point-details',
+    null,
+    h(
+      'table.reps',
+      null,
+      h(
+        'tbody',
+        null,
+        ...reps.map((r) =>
+          h(
+            'tr',
+            null,
+            h('th.label', { scope: 'row', text: r.label }),
+            h(
+              'td',
+              null,
+              h('button.rep-value', {
+                type: 'button',
+                title: 'העתק',
+                text: r.value,
+                onclick: async () => toast((await copyText(r.value)) ? `הועתק: ${r.value}` : 'ההעתקה נכשלה'),
+              }),
+            ),
+          ),
+        ),
+      ),
+    ),
+    h(
+      'dl.facts',
+      null,
+      h('div', null, h('dt', { text: 'גובה' }), elevation),
+      ...facts.map(([k, v]) => h('div', null, h('dt', { text: k }), h('dd', { text: v }))),
+    ),
+    h(
+      'div.detail-links',
+      null,
+      ...[
+        ['Google Maps', googleMapsUrl(p)],
+        ['Waze', wazeUrl(p)],
+        ['Apple Maps', appleMapsUrl(p)],
+        ['Govmap', govmapUrl(p)],
+      ].map(([text, href]) => h('a', { href, target: '_blank', rel: 'noopener', text })),
+    ),
+    h('label.detail-field', null, h('span.field-label', { text: 'שם' }), nameInput),
+    interpretation,
+    h(
+      'div.detail-actions',
+      null,
+      h(
+        'button.btn',
+        {
+          type: 'button',
+          onclick: () => {
+            if (state.tab !== 'map' && matchMedia('(max-width: 959.98px)').matches) setTab('map');
+            map?.focus(p.key);
+          },
+        },
+        icon('map', 'icon-sm'),
+        'הצג במפה',
+      ),
+      h(
+        'button.btn.btn-danger',
+        {
+          type: 'button',
+          onclick: () => {
+            edit((ed) => ed.hidden.push(p.key));
+            toast(`"${p.name}" הוסרה`);
+          },
+        },
+        icon('trash-2', 'icon-sm'),
+        'הסר',
+      ),
+    ),
+  );
+}
+
+function renderPoints() {
+  const view = $('pointsView');
+  const format = getFormat(settings.format);
+  const notice = unresolvedNotice();
+
+  if (!state.points.length) {
+    view.replaceChildren(...[notice, state.text.trim() ? null : emptyState()].filter(Boolean));
+    if (state.text.trim() && !notice) {
+      view.append(
+        h(
+          'div.empty',
+          null,
+          h('h2', { text: 'לא זוהו נ.צ. בטקסט' }),
+          h('p', { text: 'אלה הפורמטים שמזוהים:' }),
+          examplesTable(),
+        ),
+      );
+    }
+    return;
+  }
+
+  const items = state.points.map((p) => {
+    const value = format.format(p);
+    const expanded = state.expanded === p.key;
+    return h(
+      'li.point',
+      { 'aria-current': String(state.selected === p.key), 'data-key': p.key },
+      h(
+        'div.point-row',
+        {
+          role: 'button',
+          tabindex: '0',
+          'aria-expanded': String(expanded),
+          onclick: () => toggleExpanded(p.key),
+          onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleExpanded(p.key)),
+        },
+        h('span.pin-badge', { 'aria-hidden': 'true', text: String(p.index) }),
+        h('div.point-main', null, h('div.point-name', { text: p.name }), coord(value, 'point-coord'), metaLine(p)),
+        h(
+          'button.btn.btn-quiet.btn-icon.point-copy',
+          {
+            type: 'button',
+            'aria-label': `העתק ${value}`,
+            title: 'העתק',
+            onclick: async (e) => {
+              e.stopPropagation();
+              toast((await copyText(value)) ? `הועתק: ${value}` : 'ההעתקה נכשלה');
+            },
+          },
+          icon('copy'),
+        ),
+      ),
+      expanded ? pointDetails(p) : null,
+    );
+  });
+  view.replaceChildren(...[notice, h('ol.points', null, ...items)].filter(Boolean));
+}
+
+function toggleExpanded(key) {
+  state.expanded = state.expanded === key ? null : key;
+  state.selected = key;
+  renderPoints();
+  renderMap(false);
+}
+
+/* --------------------------------- message --------------------------------- */
+
+function convertedSegments() {
+  const pts = state.points.filter((p) => p.fromText).sort((a, b) => a.start - b.start);
+  return convertMessage(state.text, pts, settings.format);
+}
+
+/** Text to copy/share: the converted message, or a list when the points didn't come from text. */
+function convertedText() {
+  const format = getFormat(settings.format);
+  const fromText = state.points.some((p) => p.fromText);
+  const extras = state.points.filter((p) => !p.fromText).map((p) => `${p.name}\n${format.format(p)}`);
+  const body = fromText ? segmentsToText(convertedSegments(), settings.mode) : '';
+  return [body, ...extras].filter(Boolean).join('\n\n');
+}
+
+function renderMessage() {
+  const view = $('messageView');
+  if (!state.points.length) {
+    view.replaceChildren(h('p', { class: 'point-meta', text: 'ההודעה המומרת תופיע כאן.' }));
+    return;
+  }
+  const out = h('div.message-output', { dir: 'auto' });
+  if (state.points.some((p) => p.fromText)) {
+    for (const s of convertedSegments()) {
+      if (s.type === 'text') {
+        out.append(s.text);
+        continue;
+      }
+      if (settings.mode === 'append') out.append(h('span.orig.ltr', { dir: 'ltr', text: s.original }), '\n');
+      const lines = s.converted.split('\n');
+      lines.forEach((line, i) => {
+        if (i) out.append('\n');
+        out.append(
+          s.isLink
+            ? h('a.conv.ltr', { dir: 'ltr', href: line, target: '_blank', rel: 'noopener', text: line })
+            : h('span.conv.ltr', { dir: 'ltr', text: line }),
+        );
+      });
+    }
+  }
+  for (const p of state.points.filter((x) => !x.fromText)) {
+    out.append(
+      out.childNodes.length ? '\n\n' : '',
+      p.name,
+      '\n',
+      h('span.conv.ltr', { dir: 'ltr', text: getFormat(settings.format).format(p) }),
+    );
+  }
+  const modeToggle = h('button.btn-text', {
+    type: 'button',
+    text: settings.mode === 'replace' ? 'הצג גם את המקור' : 'הסתר את המקור',
+    onclick: () => updateSettings({ mode: settings.mode === 'replace' ? 'append' : 'replace' }),
+  });
+  view.replaceChildren(
+    h(
+      'div.message-toolbar',
+      null,
+      h('span.field-label', null, 'המרה ל-', h('span.mono', { text: getFormat(settings.format).label })),
+      modeToggle,
+    ),
+    out,
+  );
+}
+
+/* ================================= actions ================================ */
+
+function setTab(tab) {
+  state.tab = tab;
+  renderTabs();
+  if (tab !== 'map') map?.hideReadout();
+}
+
+async function paste() {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text) {
+      toast('הלוח ריק');
+      return;
+    }
+    setText(text);
+    if (!state.points.length && !state.parsed.unresolved.length) toast('לא זוהו נ.צ. בטקסט שהודבק');
+  } catch {
+    input.focus();
+    toast('אין גישה ללוח. לחיצה ארוכה בתיבה ואז "הדבק".');
+  }
+}
+
+async function copyMessage() {
+  const text = convertedText();
+  toast((await copyText(text)) ? 'ההודעה המומרת הועתקה' : 'ההעתקה נכשלה');
+}
+
+function shareUrl() {
+  const base = location.href.split('#')[0].split('?')[0];
+  return base + encodeShareHash(state.points);
+}
+
+async function share() {
+  const text = convertedText();
+  const url = shareUrl();
+  if (navigator.share) {
+    try {
+      await navigator.share({ text: `${text}\n\nמפה: ${url}` });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+  toast((await copyText(`${text}\n\n${url}`)) ? 'ההודעה וקישור למפה הועתקו' : 'השיתוף נכשל');
+}
+
+function exportFile(id) {
+  const exporter = EXPORTERS[id];
+  const name = exportName(state.points);
+  download(`${name}.${exporter.extension}`, exporter.build(state.points, name), exporter.mime);
+  closeSheet();
+  toast(`נשמר ${name}.${exporter.extension}`);
+}
+
+async function importFromFile(file) {
+  try {
+    const points = importFile(file.name, await file.text());
+    if (!points.length) {
+      toast('לא נמצאו נקודות בקובץ');
+      return;
+    }
+    addExtra(points, 'file');
+    closeSheet();
+    toast(`נטענו ${points.length} נקודות מ-${file.name}`);
+  } catch (err) {
+    toast(err instanceof Error ? err.message : 'הקובץ לא נקרא');
+  }
+}
+
+function clearAll() {
+  state.edits = emptyEdits();
+  state.expanded = null;
+  state.selected = null;
+  setText('', { fromUser: false });
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  input.focus();
+}
+
+const ACTIONS = {
+  paste,
+  clear: clearAll,
+  copyMessage,
+  share,
+  export: () => openExportSheet({ count: state.points.length, onExport: exportFile }),
+  history: () => openHistorySheet({ onRestore: (text) => (closeSheet(), setText(text)) }),
+  theme: () => {
+    const next = THEME_ORDER[(THEME_ORDER.indexOf(resolvedTheme()) + 1) % THEME_ORDER.length];
+    updateSettings({ theme: next });
+    toast(`תצוגה ${THEME_NAMES[next]}`);
+  },
+  menu: () =>
+    openMenuSheet({
+      settings,
+      onSettings: updateSettings,
+      onImport: () => $('fileInput').click(),
+      onHelp: openHelpSheet,
+    }),
+  closeSheet,
+};
+
+/* ================================== init ================================== */
+
+function initMap() {
+  if (typeof L === 'undefined') {
+    $('map').replaceChildren(h('p.empty', { text: 'המפה לא נטענה.' }));
+    return;
+  }
+  map = createMap({
+    area: $('mapArea'),
+    settings,
+    allPolygons: BERESHIT_POLYGONS,
+    onSettings: (c) => updateSettings(c),
+    onSelect: (key) => {
+      state.selected = key;
+      const p = state.points.find((x) => x.key === key);
+      if (state.tab === 'map' && p) {
+        map.showPoint(p, getFormat(settings.format).format(p), () => {
+          state.expanded = key;
+          setTab('points');
+          renderPoints();
+          document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'center' });
+        });
+        renderMap(false);
+        return;
+      }
+      state.expanded = key;
+      renderPoints();
+      renderMap(false);
+      document
+        .querySelector(`[data-key="${CSS.escape(key)}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    },
+    onMove: (key, lat, lon) => {
+      edit((ed) => (ed.overrides[key] = { ...ed.overrides[key], lat, lon }));
+      toast('המיקום עודכן');
+    },
+    onAdd: (lat, lon) => {
+      const [added] = addExtra([{ name: `נקודה ${state.points.length + 1}`, lat, lon }], 'map');
+      state.selected = added.key;
+      state.expanded = added.key;
+      renderPoints();
+      renderMap(false);
+      toast('נקודה נוספה');
+    },
+    onLocate: (me) => {
+      state.me = me;
+      if (state.expanded) renderPoints();
+    },
+    notify: toast,
+  });
+}
+
+function readIncoming() {
+  const params = new URLSearchParams(location.search);
+  const shared = [params.get('title'), params.get('text'), params.get('url')].filter(Boolean).join('\n');
+  if (shared) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    return { text: shared };
+  }
+  const points = decodeShareHash(location.hash);
+  if (points) return { points };
+  return null;
+}
+
+/** Replaces the workspace with the points of a shared link (#p=…). */
+function openShared(points) {
+  state.edits = emptyEdits();
+  state.expanded = null;
+  state.selected = null;
+  setText('', { fromUser: false });
+  addExtra(points, 'link');
+  setTab(matchMedia('(max-width: 959.98px)').matches ? 'map' : 'points');
+}
+
+function init() {
+  applyTheme();
+  renderFormats();
+  renderTabs();
+  initMap();
+
+  const incoming = readIncoming();
+  const session = loadSession();
+  if (incoming?.text) setText(incoming.text);
+  else if (incoming?.points) openShared(incoming.points);
+  else if (session) {
+    state.edits = { ...emptyEdits(), ...session.edits };
+    setText(session.text || '', { fromUser: false });
+  } else setText('', { fromUser: false });
+
+  input.addEventListener('input', () => setText(input.value));
+  // A shared link opened in a tab that already runs the app only changes the hash.
+  window.addEventListener('hashchange', () => {
+    const points = decodeShareHash(location.hash);
+    if (points) openShared(points);
+  });
+
+  document.addEventListener('click', (e) => {
+    const target = e.target.closest('[data-action]');
+    if (target && ACTIONS[target.dataset.action]) ACTIONS[target.dataset.action]();
+    const tab = e.target.closest('.tabs [data-tab]');
+    if (tab) setTab(tab.dataset.tab);
+  });
+
+  const sheet = $('sheet');
+  sheet.addEventListener('click', (e) => e.target === sheet && closeSheet());
+
+  const fileInput = /** @type {HTMLInputElement} */ ($('fileInput'));
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) importFromFile(fileInput.files[0]);
+    fileInput.value = '';
+  });
+
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    dragDepth++;
+    $('dropzone').hidden = false;
+  });
+  window.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) $('dropzone').hidden = true;
+  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    $('dropzone').hidden = true;
+    const file = e.dataTransfer?.files?.[0];
+    if (file) importFromFile(file);
+  });
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
+init();

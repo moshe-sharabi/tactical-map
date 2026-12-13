@@ -1,0 +1,47 @@
+/** Small DOM helpers. All text goes through textContent; no HTML strings from user data. */
+
+/** @param {string} id */
+export const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+
+/**
+ * Creates an element.
+ * @param {string} tag  tag name, optionally with classes: "div.a.b"
+ * @param {Record<string, any> | null} [props]  attributes; `on*` functions become listeners
+ * @param {...(Node | string | null | undefined | false)} children
+ */
+export function h(tag, props, ...children) {
+  const [name, ...classes] = tag.split('.');
+  const el = document.createElement(name);
+  if (classes.length) el.className = classes.join(' ');
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value == null || value === false) continue;
+    if (key.startsWith('on') && typeof value === 'function') el.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (key === 'class') el.className += (el.className ? ' ' : '') + value;
+    else if (key === 'text') el.textContent = value;
+    else if (key in el && !key.includes('-') && key !== 'list' && key !== 'form') el[key] = value;
+    else el.setAttribute(key, value === true ? '' : String(value));
+  }
+  for (const child of children.flat()) {
+    if (child == null || child === false) continue;
+    el.append(child);
+  }
+  return el;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Icon from the sprite. @param {string} name @param {string} [cls] */
+export function icon(name, cls = '') {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', `icon ${cls}`.trim());
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NS, 'use');
+  use.setAttribute('href', `assets/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+
+/** Coordinate text: monospace and isolated left-to-right inside RTL text. */
+export function coord(text, cls = '') {
+  return h(`span.coord.ltr${cls ? '.' + cls : ''}`, { dir: 'ltr', text });
+}

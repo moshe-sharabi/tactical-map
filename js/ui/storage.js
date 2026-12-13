@@ -1,0 +1,52 @@
+/** localStorage persistence. Failures (private mode, quota) are ignored: the app works without it. */
+
+const KEYS = { settings: 'tm.settings', session: 'tm.session', history: 'tm.history' };
+const HISTORY_LIMIT = 15;
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  theme: 'auto', // auto | light | dark | night
+  format: 'utm',
+  mode: 'replace', // replace | append
+  angle: 'deg', // deg | mils
+  base: 'google',
+  bereshitAll: false,
+  route: false,
+});
+
+function read(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function write(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export const loadSettings = () => ({ ...DEFAULT_SETTINGS, ...read(KEYS.settings, {}) });
+export const saveSettings = (settings) => write(KEYS.settings, settings);
+
+export const loadSession = () => read(KEYS.session, null);
+export const saveSession = (session) => write(KEYS.session, session);
+
+/** @returns {Array<{ text: string, at: number, count: number }>} */
+export const loadHistory = () => read(KEYS.history, []);
+
+export function addToHistory(text, count) {
+  const trimmed = text.trim();
+  if (!trimmed || !count) return;
+  const list = loadHistory().filter((item) => item.text.trim() !== trimmed);
+  list.unshift({ text, at: Date.now(), count });
+  write(KEYS.history, list.slice(0, HISTORY_LIMIT));
+}
+
+export function clearHistory() {
+  write(KEYS.history, []);
+}
