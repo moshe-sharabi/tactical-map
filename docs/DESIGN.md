@@ -38,12 +38,12 @@ Three themes, chosen automatically from the system setting and switchable from t
 | `--bg`         | `#eceef0` | `#0d1013` | `#000000`   | Page background                             |
 | `--surface`    | `#ffffff` | `#15191d` | `#0a0000`   | Panels, inputs                              |
 | `--ink`        | `#0f1215` | `#e6e9ec` | `#ff4a3d`   | Primary text, coordinates                   |
-| `--ink-2`      | `#4f5862` | `#98a1ab` | `#b3342b`   | Secondary text, labels                      |
+| `--ink-2`      | `#4f5862` | `#98a1ab` | `#e04034`   | Secondary text, labels                      |
 | `--line`       | `#d3d8dd` | `#262c32` | `#3a0d0a`   | Hairlines, input borders                    |
 | `--signal`     | `#e2520c` | `#ff6b21` | `#ff4a3d`   | Your points only                            |
 | `--on-signal`  | `#ffffff` | `#0d1013` | `#000000`   | Text on a signal fill (point numbers)       |
-| `--primary`    | `#0f1215` | `#e6e9ec` | `#ff4a3d`   | Primary button fill: ink, not a brand color |
-| `--on-primary` | `#ffffff` | `#0d1013` | `#000000`   | Primary button text                         |
+| `--primary`    | `#0f1215` | `#e6e9ec` | `#4a0f0a`   | Primary button fill: ink, not a brand color |
+| `--on-primary` | `#ffffff` | `#0d1013` | `#ff4a3d`   | Primary button text                         |
 | `--overlay`    | `#0a7ea8` | `#38bdf8` | `#b3342b`   | Reference overlays (Bereshit polygons)      |
 | `--danger`     | `#b42318` | `#f97066` | `#ff4a3d`   | Errors, destructive actions                 |
 
@@ -51,6 +51,7 @@ Rules:
 
 - `--signal` is never used for buttons, links, backgrounds or decoration.
 - The primary button is ink-colored. It is the strongest element on screen because of contrast, not hue.
+  In the night theme it is a dark red fill with bright red text, so it doesn't glare.
 - Map tiles are filtered in the night theme (`grayscale → sepia → hue-rotate → dim`) so the map
   doesn't break dark adaptation.
 
