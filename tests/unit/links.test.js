@@ -34,7 +34,7 @@ for (const [label, link, provider] of CASES) {
 
 test('Waze geohash link (reference: pygeohash)', () => {
   const [p] = parseMapLink('https://waze.com/ul/hsv9h9r1').points;
-  assert.ok(near(p, { lat: 31.767654418945312, lon: 35.21324157714844 }, 1e-9));
+  assert.ok(near(p, { lat: 31.76765441894531, lon: 35.21324157714844 }, 1e-9));
 });
 
 test('short links are unresolved', () => {

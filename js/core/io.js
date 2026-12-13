@@ -184,7 +184,7 @@ function fromPrescription(data) {
 }
 
 function fromCsv(text) {
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter(Boolean);
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
   const header = lines
     .shift()
     .split(',')

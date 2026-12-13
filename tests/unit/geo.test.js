@@ -122,7 +122,7 @@ describe('DMS and geohash', () => {
 
   test('decodeGeohash (reference: pygeohash)', () => {
     const p = decodeGeohash('sv9h9r1');
-    assert.ok(Math.abs(p.lat - 31.767654418945312) < 1e-6 && Math.abs(p.lon - 35.21324157714844) < 1e-6);
+    assert.ok(Math.abs(p.lat - 31.76765441894531) < 1e-6 && Math.abs(p.lon - 35.21324157714844) < 1e-6);
     assert.equal(decodeGeohash('sv9a!'), null);
   });
 });
