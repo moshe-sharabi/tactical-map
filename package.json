@@ -1,0 +1,32 @@
+{
+  "name": "tactical-map",
+  "version": "1.2.0",
+  "private": true,
+  "description": "ממיר נ.צ. טקטי - המרת נקודות ציון UTM מהודעות טקסט למפה, KML וקובץ מרשם",
+  "type": "module",
+  "homepage": "https://moshe-sharabi.github.io/tactical-map/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/moshe-sharabi/tactical-map.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "test": "node --test \"tests/unit/**/*.test.js\"",
+    "test:e2e": "playwright test",
+    "test:all": "npm test && npm run test:e2e",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run lint && npm run format:check && npm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "1.63.0",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2"
+  }
+}
