@@ -23,9 +23,9 @@
     "check": "npm run lint && npm run format:check && npm test"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
-    "@playwright/test": "1.63.0",
-    "eslint": "^9.39.5",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.66.0",
+    "eslint": "^10.16.0",
     "globals": "^17.15.0",
     "mgrs": "^2.2.0",
     "prettier": "^3.10.2"
