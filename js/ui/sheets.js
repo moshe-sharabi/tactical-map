@@ -1,0 +1,247 @@
+/** Bottom sheets: export, menu (import, settings, help, about) and history. */
+import { EXPORTERS } from '../core/io.js';
+import { VERSION } from '../version.js';
+import { $, h, icon } from './dom.js';
+import { clearHistory, loadHistory } from './storage.js';
+
+/** @param {string} title @param {...Node} body */
+export function openSheet(title, ...body) {
+  const sheet = /** @type {HTMLDialogElement} */ ($('sheet'));
+  $('sheetTitle').textContent = title;
+  $('sheetBody').replaceChildren(...body);
+  if (!sheet.open) sheet.showModal();
+}
+
+export function closeSheet() {
+  const sheet = /** @type {HTMLDialogElement} */ ($('sheet'));
+  if (sheet.open) sheet.close();
+}
+
+const EXPORT_NOTES = {
+  kml: 'Google Earth ומערכות GIS',
+  gpx: 'אפליקציות ניווט ומכשירי GPS',
+  geojson: 'מערכות מידע גיאוגרפי ופיתוח',
+  csv: 'Excel, עם עמודות UTM ו-ITM',
+  pr: 'שלט רחפני Evo',
+};
+
+/**
+ * @param {{ count: number, onExport: (id: string) => void }} ctx
+ */
+export function openExportSheet(ctx) {
+  const items = Object.entries(EXPORTERS).map(([id, e]) =>
+    h(
+      'li',
+      null,
+      h(
+        'button',
+        { type: 'button', onclick: () => ctx.onExport(id) },
+        icon('download'),
+        h('span', { text: e.label }),
+        h('span.tag', { text: `.${e.extension}` }),
+        h('span.sub', { text: EXPORT_NOTES[id] }),
+      ),
+    ),
+  );
+  openSheet(
+    `ייצוא ${ctx.count} נקודות`,
+    h('ul.menu-list', null, ...items),
+    h('h3', { text: 'טעינת קובץ מרשם לשלט Evo' }),
+    h('p', {
+      text: 'העתק את קובץ ה-.pr לתיקייה Downloads/Sketches בשלט הרחפן, ואז ייבא אותו באפליקציה, בלשונית "מרשמים".',
+    }),
+  );
+}
+
+/**
+ * @param {{ settings: object, onSettings: (c: object) => void, onImport: () => void, onHelp: () => void }} ctx
+ */
+export function openMenuSheet(ctx) {
+  const choice = (label, key, options) =>
+    h(
+      'div',
+      null,
+      h('h3', { text: label }),
+      h(
+        'div.choice-row',
+        null,
+        ...options.map(([value, text]) =>
+          h('button.btn', {
+            type: 'button',
+            'aria-pressed': String(ctx.settings[key] === value),
+            text,
+            onclick: (e) => {
+              ctx.onSettings({ [key]: value });
+              for (const b of e.currentTarget.parentElement.children)
+                b.setAttribute('aria-pressed', String(b === e.currentTarget));
+            },
+          }),
+        ),
+      ),
+    );
+
+  openSheet(
+    'תפריט',
+    h(
+      'ul.menu-list',
+      null,
+      h(
+        'li',
+        null,
+        h(
+          'button',
+          { type: 'button', onclick: ctx.onImport },
+          icon('file-up'),
+          h('span', { text: 'פתיחת קובץ' }),
+          h('span'),
+          h('span.sub', { text: 'KML, GPX, GeoJSON, CSV או מרשם. אפשר גם לגרור קובץ לחלון.' }),
+        ),
+      ),
+      h(
+        'li',
+        null,
+        h(
+          'button',
+          { type: 'button', onclick: ctx.onHelp },
+          icon('info'),
+          h('span', { text: 'פורמטים נתמכים' }),
+          h('span'),
+          h('span.sub', { text: 'מה אפשר להדביק, ואיך מזהים כל פורמט' }),
+        ),
+      ),
+    ),
+    choice('ערכת תצוגה', 'theme', [
+      ['auto', 'לפי המכשיר'],
+      ['light', 'בהירה'],
+      ['dark', 'כהה'],
+      ['night', 'לילה (אדום)'],
+    ]),
+    choice('בהודעה המומרת', 'mode', [
+      ['replace', 'החלף את הנ.צ.'],
+      ['append', 'הוסף מתחת למקור'],
+    ]),
+    choice('כיוון', 'angle', [
+      ['deg', 'מעלות'],
+      ['mils', 'מילים (6400)'],
+    ]),
+    h(
+      'div.colophon',
+      null,
+      h('div', null, `ממיר נ.צ. · גרסה `, h('span.mono', { text: VERSION })),
+      h(
+        'div',
+        null,
+        'פיתח משה שרעבי · ',
+        h('a', { href: 'https://wa.me/972546405831', target: '_blank', rel: 'noopener', text: 'וואטסאפ' }),
+        ' · ',
+        h('a', {
+          href: 'https://github.com/moshe-sharabi/tactical-map',
+          target: '_blank',
+          rel: 'noopener',
+          text: 'קוד מקור',
+        }),
+      ),
+      h(
+        'div',
+        null,
+        'פוליגונים: ',
+        h('a', {
+          href: 'https://yuvalbublil2.github.io/Bereshit-map/',
+          target: '_blank',
+          rel: 'noopener',
+          text: 'מפת בראשית',
+        }),
+        '. הכל רץ במכשיר; שום הודעה לא נשלחת לשרת.',
+      ),
+    ),
+  );
+}
+
+const timeFormat = new Intl.DateTimeFormat('he-IL', { dateStyle: 'short', timeStyle: 'short' });
+
+/** @param {{ onRestore: (text: string) => void }} ctx */
+export function openHistorySheet(ctx) {
+  const list = loadHistory();
+  if (!list.length) {
+    openSheet('היסטוריה', h('p', { text: 'הודעות שהומרו יופיעו כאן. ההיסטוריה נשמרת רק במכשיר הזה.' }));
+    return;
+  }
+  openSheet(
+    'היסטוריה',
+    h(
+      'ul.menu-list',
+      null,
+      ...list.map((item) =>
+        h(
+          'li.history-item',
+          null,
+          h(
+            'button',
+            { type: 'button', onclick: () => ctx.onRestore(item.text) },
+            icon('history'),
+            h('span', { text: item.text.trim().split('\n')[0].slice(0, 60) }),
+            h('span.tag', { text: `${item.count}` }),
+            h('span.sub', { text: timeFormat.format(item.at) }),
+          ),
+        ),
+      ),
+    ),
+    h('p'),
+    h('button.btn-text', {
+      type: 'button',
+      text: 'מחק היסטוריה',
+      onclick: () => {
+        clearHistory();
+        openHistorySheet(ctx);
+      },
+    }),
+  );
+}
+
+export const EXAMPLES = [
+  ['UTM', '709643/516887', 'קיצור שדה, אזור 36. גם 709643/3516887 או עם רווח'],
+  ['ITM', '220333/630626', 'רשת ישראל החדשה'],
+  ['MGRS', '36R YA 09643 16886', 'עם או בלי רווחים'],
+  ['WGS84', '31.7683, 35.2137', 'מעלות עשרוניות, בכל סדר'],
+  ['DMS', `31°46'05.9"N 35°12'49.3"E`, 'מעלות, דקות, שניות'],
+  ['Google', 'https://maps.google.com/?q=31.7683,35.2137', 'קישורי מקום, חיפוש ומסלול'],
+  ['Waze', 'https://waze.com/ul/hsv9h9r1', 'כולל קישורי שיתוף מקוצרים של Waze'],
+  ['עוד', 'Apple Maps · OSM · Govmap · geo:', ''],
+];
+
+export function examplesTable() {
+  return h(
+    'table.examples',
+    null,
+    h(
+      'tbody',
+      null,
+      ...EXAMPLES.map(([label, sample, note]) =>
+        h(
+          'tr',
+          null,
+          h('th.label', { scope: 'row', text: label }),
+          h('td', null, h('code', { text: sample }), note ? h('div', { text: note }) : null),
+        ),
+      ),
+    ),
+  );
+}
+
+export function openHelpSheet() {
+  openSheet(
+    'פורמטים נתמכים',
+    h('p', {
+      text: 'אפשר להדביק הודעה שלמה. כל נ.צ. בה מזוהה, בכל פורמט, ומקבל שם מהטקסט שלפניו. כל הדוגמאות כאן הן אותה נקודה.',
+    }),
+    examplesTable(),
+    h('h3', { text: 'כשהזיהוי לא חד-משמעי' }),
+    h('p', {
+      text: 'זוג מספרים כמו 724021/547439 יכול להיות UTM או ITM, ולפעמים הסדר הפוך. נבחרת הקריאה שנופלת בתוך ישראל, והאחרות זמינות בפרטי הנקודה.',
+    }),
+    h('h3', { text: 'קישורים מקוצרים' }),
+    h('p', {
+      text: 'קישורי maps.app.goo.gl לא מכילים את המיקום. פתח את הקישור, העתק מהדפדפן את הכתובת המלאה והדבק אותה כאן.',
+    }),
+  );
+}

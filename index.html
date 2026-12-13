@@ -2,107 +2,206 @@
 <html lang="he" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="המרת נ.צ. UTM מהודעות טקסט לקישורי מפה, תצוגה על מפה וייצוא ל-KML ולקובץ מרשם" />
-    <title>ממיר נ.צ. טקטי</title>
-
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="ממיר נקודות ציון: UTM, רשת ישראל, MGRS, מעלות וקישורי מפה. מפה, ייצוא ל-KML ולקובץ מרשם."
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <title>ממיר נ.צ.</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="assets/icon-180.png" />
+    <link
+      rel="preload"
+      href="assets/fonts/ibm-plex-sans-hebrew-hebrew-400-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="assets/fonts/ibm-plex-mono-latin-500-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css" />
-    <link rel="stylesheet" href="css/style.css" />
-    <script src="vendor/leaflet-1.9.4/leaflet.js"></script>
+    <link rel="stylesheet" href="css/app.css" />
+    <script>
+      // Apply the saved theme before first paint to avoid a flash.
+      (function () {
+        try {
+          var s = JSON.parse(localStorage.getItem('tm.settings') || '{}');
+          var t =
+            s.theme && s.theme !== 'auto'
+              ? s.theme
+              : matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light';
+          document.documentElement.dataset.theme = t;
+        } catch (e) {
+          document.documentElement.dataset.theme = 'light';
+        }
+      })();
+    </script>
+    <script src="vendor/leaflet-1.9.4/leaflet.js" defer></script>
     <script type="module" src="js/app.js"></script>
   </head>
-  <body data-view="edit" data-map="closed">
-    <div class="header-container">
-      <h1>ממיר נ.צ. טקטי</h1>
-    </div>
-
-    <div class="input-area">
-      <textarea
-        id="inputText"
-        aria-label="הודעה עם נקודות ציון"
-        placeholder="הדבק הודעה כאן...
-לדוגמה:
-1 - עין רשאש
-724021/547439"
-      ></textarea>
-      <button id="demoBtn" type="button" class="btn-demo" data-action="demo">✨ הדגמה</button>
-
-      <div id="outputText" class="output-div" aria-live="polite"></div>
-    </div>
-
-    <div id="polygonSummary"></div>
-
-    <div id="map-container">
-      <div id="map"></div>
-      <button id="mapFsBtn" type="button" class="map-fs-btn" data-action="fullscreen">⛶ מסך מלא</button>
-    </div>
-
-    <div class="sticky-bottom">
-      <div class="post-conversion-links" id="postLinks">
-        <a href="https://yuvalbublil2.github.io/Bereshit-map/" target="_blank" rel="noopener">מפת בראשית</a>
-        <span class="separator">|</span>
-        <button type="button" class="info-link" data-action="openInfo">ⓘ מידע על קבצי ייצוא</button>
-      </div>
-
-      <div id="inputControls">
-        <div class="btn-row">
-          <button id="pasteGoBtn" type="button" class="btn-paste" data-action="paste">📋 הדבק וסע</button>
-          <button id="convertBtn" type="button" class="btn-convert" data-action="convert">🔄 המר</button>
+  <body>
+    <div class="app" id="app" data-tab="points">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" aria-hidden="true"><use href="assets/mark.svg#mark" /></svg>
+          <span class="brand-name">ממיר נ.צ.</span>
         </div>
-      </div>
-
-      <div id="outputControls">
-        <div class="btn-row" id="resultBtnGroup">
-          <button id="showMapBtn" type="button" class="btn-map" data-action="showMap">🗺️ הצג מפה</button>
-          <button id="closeMapBtn" type="button" class="btn-close-map" data-action="hideMap">❌ סגור מפה</button>
-          <button id="copyBtn" type="button" class="btn-copy" data-action="copy">📋 העתק הכל</button>
-          <button id="kmlBtn" type="button" class="btn-kml" data-action="kml">🌍 KML</button>
-          <button id="prBtn" type="button" class="btn-pr" data-action="pr">📂 קובץ מרשם</button>
-          <button id="editBtn" type="button" class="btn-edit" data-action="edit">✏️ חזור לעריכה</button>
-        </div>
-      </div>
-
-      <div id="status" role="status"></div>
-
-      <div id="credit">
-        <span>פיתח משה שרעבי <span id="appVersion">v1.2.0</span></span>
-        <a
-          href="https://wa.me/972546405831"
-          target="_blank"
-          rel="noopener"
-          title="צור קשר בוואטסאפ"
-          style="display: flex; align-items: center; text-decoration: none"
+        <button
+          class="btn btn-quiet btn-icon"
+          type="button"
+          data-action="history"
+          aria-label="היסטוריה"
+          title="היסטוריה"
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="#25D366"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
+          <svg class="icon"><use href="assets/icons.svg#history" /></svg>
+        </button>
+        <button class="btn btn-quiet btn-icon" type="button" data-action="theme" id="themeBtn" aria-label="ערכת תצוגה">
+          <svg class="icon"><use href="assets/icons.svg#sun" /></svg>
+        </button>
+        <button class="btn btn-quiet btn-icon" type="button" data-action="menu" aria-label="תפריט" title="תפריט">
+          <svg class="icon"><use href="assets/icons.svg#ellipsis-vertical" /></svg>
+        </button>
+      </header>
+
+      <main class="panel" id="panel">
+        <div class="compose">
+          <section class="section">
+            <label class="visually-hidden" for="input">הודעה עם נקודות ציון</label>
+            <textarea
+              id="input"
+              class="message-input"
+              rows="4"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="הדבק כאן הודעה, נ.צ. או קישור למפה"
+            ></textarea>
+            <div class="input-actions">
+              <button class="btn btn-primary" type="button" data-action="paste">
+                <svg class="icon"><use href="assets/icons.svg#clipboard-paste" /></svg>
+                הדבק
+              </button>
+              <button class="btn btn-quiet" type="button" data-action="clear" id="clearBtn" hidden>נקה</button>
+              <span class="input-status" id="status" role="status" aria-live="polite"></span>
+            </div>
+          </section>
+
+          <section class="section formats" aria-label="פורמט יעד">
+            <span class="field-label">המר ל:</span>
+            <div class="segmented" id="formats" role="group" aria-label="פורמט יעד"></div>
+          </section>
+        </div>
+
+        <nav class="tabs" role="tablist" aria-label="תצוגה">
+          <button type="button" role="tab" data-tab="points" aria-selected="true">
+            <svg class="icon"><use href="assets/icons.svg#list" /></svg>
+            נקודות <span class="tab-count" id="pointsCount"></span>
+          </button>
+          <button type="button" role="tab" data-tab="message" aria-selected="false">
+            <svg class="icon"><use href="assets/icons.svg#message-square-text" /></svg>
+            הודעה מומרת
+          </button>
+          <button type="button" role="tab" class="tab-map" data-tab="map" aria-selected="false">
+            <svg class="icon"><use href="assets/icons.svg#map" /></svg>
+            מפה
+          </button>
+        </nav>
+
+        <div class="points-view" id="pointsView"></div>
+        <div class="message-view" id="messageView"></div>
+
+        <div class="actionbar">
+          <button class="btn btn-primary" type="button" data-action="copyMessage" id="copyBtn" disabled>
+            <svg class="icon"><use href="assets/icons.svg#copy" /></svg>
+            העתק הודעה מומרת
+          </button>
+          <button
+            class="btn btn-icon"
+            type="button"
+            data-action="share"
+            aria-label="שתף"
+            title="שתף"
+            id="shareBtn"
+            disabled
           >
-            <path
-              d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.093 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.052 0C5.495 0 .16 5.333.158 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.332 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"
-            />
-          </svg>
-        </a>
-      </div>
+            <svg class="icon"><use href="assets/icons.svg#share-2" /></svg>
+          </button>
+          <button
+            class="btn btn-icon"
+            type="button"
+            data-action="export"
+            aria-label="ייצוא לקובץ"
+            title="ייצוא לקובץ"
+            id="exportBtn"
+            disabled
+          >
+            <svg class="icon"><use href="assets/icons.svg#download" /></svg>
+          </button>
+        </div>
+      </main>
+
+      <section class="map-area" id="mapArea" aria-label="מפה">
+        <div class="map" id="map"></div>
+        <div class="map-tools">
+          <div class="group">
+            <button type="button" data-map="layers" aria-label="שכבות" title="שכבות" aria-pressed="false">
+              <svg class="icon"><use href="assets/icons.svg#layers" /></svg>
+            </button>
+          </div>
+          <div class="group">
+            <button type="button" data-map="zoomIn" aria-label="התקרב" title="התקרב">
+              <svg class="icon"><use href="assets/icons.svg#plus" /></svg>
+            </button>
+            <button type="button" data-map="zoomOut" aria-label="התרחק" title="התרחק">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
+            </button>
+          </div>
+          <div class="group">
+            <button type="button" data-map="fit" aria-label="הצג את כל הנקודות" title="הצג את כל הנקודות">
+              <svg class="icon"><use href="assets/icons.svg#scan" /></svg>
+            </button>
+            <button type="button" data-map="locate" aria-label="המיקום שלי" title="המיקום שלי" aria-pressed="false">
+              <svg class="icon"><use href="assets/icons.svg#locate-fixed" /></svg>
+            </button>
+            <button
+              type="button"
+              data-map="measure"
+              aria-label="מדידה"
+              title="מדידה: הקש נקודות על המפה"
+              aria-pressed="false"
+            >
+              <svg class="icon"><use href="assets/icons.svg#ruler" /></svg>
+            </button>
+            <button type="button" data-map="fullscreen" aria-label="מסך מלא" title="מסך מלא" aria-pressed="false">
+              <svg class="icon"><use href="assets/icons.svg#maximize-2" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="layers-panel" id="layersPanel" hidden></div>
+        <div class="map-readout" id="mapReadout" hidden></div>
+      </section>
     </div>
 
-    <div id="infoModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle" hidden>
-      <div class="modal-content">
-        <button type="button" class="close-modal" data-action="closeInfo" aria-label="סגור">×</button>
-        <h3 id="infoModalTitle">מידע טכני - תוצרי ייצוא</h3>
-        <p>
-          <strong>🌍 קובץ KML:</strong><br />פורמט תקני המיועד לטעינה, תצוגה וניתוח במערכות מידע גיאוגרפי (GIS) דוגמת
-          Google Earth. מאפשר הצגת כלל הנקודות המומרות כשכבת מידע ויזואלית.
-        </p>
-        <p>
-          <strong>📂 קובץ מרשם (PR):</strong><br />קובץ ייעודי לשלט של רחפני ה-Evo (צה"ל).<br /><u>הוראות טעינה:</u> יש
-          להעתיק את הקובץ ישירות לתיקיית <code>Downloads/Sketches</code> בשלט הרחפן, ולאחר מכן לבצע ייבוא דרך ממשק
-          האפליקציה הצה"לית בחוצץ 'מרשמים'.
-        </p>
+    <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
+      <div class="sheet-head">
+        <h2 id="sheetTitle"></h2>
+        <button class="btn btn-quiet btn-icon" type="button" data-action="closeSheet" aria-label="סגור">
+          <svg class="icon"><use href="assets/icons.svg#x" /></svg>
+        </button>
       </div>
-    </div>
+      <div class="sheet-body" id="sheetBody"></div>
+    </dialog>
+
+    <input type="file" id="fileInput" accept=".kml,.gpx,.geojson,.json,.csv,.pr" hidden />
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="dropzone" id="dropzone" hidden>שחרר קובץ KML, GPX, GeoJSON, CSV או מרשם</div>
   </body>
 </html>
