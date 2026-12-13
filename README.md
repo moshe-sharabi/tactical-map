@@ -102,3 +102,11 @@ distances against PROJ's geodesic.
 - CI (GitHub Actions) runs lint, format check, unit tests and browser tests on every PR and push to `main`.
 - User-facing changes are recorded in [`CHANGELOG.md`](CHANGELOG.md). The version lives in `package.json`,
   `js/version.js` and the service worker cache name; a test keeps them in sync.
+
+## License
+
+[MIT](LICENSE) © Moshe Sharabi.
+
+Bundled third-party files keep their own licenses: Leaflet (BSD-2-Clause, `vendor/leaflet-1.9.4/`),
+IBM Plex fonts (SIL Open Font License 1.1, `assets/fonts/OFL.txt`) and Lucide icons (ISC, `assets/LUCIDE-LICENSE.txt`).
+The Bereshit map polygons in `data/` come from the [Bereshit map project](https://yuvalbublil2.github.io/Bereshit-map/).
