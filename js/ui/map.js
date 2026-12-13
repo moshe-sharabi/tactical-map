@@ -4,95 +4,54 @@
  * measuring, current location, and long-press to add a point.
  */
 import { formatDistance, inverse, toMils } from '../geo/measure.js';
+import {
+  BASE_SOURCES,
+  OVERLAY_SOURCES,
+  getBase,
+  getOverlay,
+  MAX_MAP_ZOOM,
+  maxZoomFor,
+  retriesFor,
+  sourceLabel,
+  tileUrl,
+} from '../core/layers.js';
 import { h, icon } from './dom.js';
 
 const ISRAEL_CENTER = [31.5, 34.9];
 
-/** Bing tiles are addressed by quadkey rather than x/y/z. */
-function quadkeyLayer(url, options) {
+/**
+ * A Leaflet tile layer for a catalog source; URLs come from the same code as the image export.
+ * Past the source's deepest real tiles Leaflet enlarges the last ones (digital zoom), and a tile that
+ * fails is retried once per other subdomain before it is given up.
+ */
+function sourceLayer(source, extra = {}) {
+  const retries = retriesFor(source);
   const Layer = L.TileLayer.extend({
     getTileUrl(coords) {
-      let quadkey = '';
-      for (let i = coords.z; i > 0; i--) {
-        const mask = 1 << (i - 1);
-        quadkey += ((coords.x & mask) !== 0 ? 1 : 0) + ((coords.y & mask) !== 0 ? 2 : 0);
-      }
-      return L.Util.template(this._url, { q: quadkey, s: this._getSubdomain(coords) });
+      return tileUrl(source, coords.x, coords.y, coords.z);
+    },
+    createTile(coords, done) {
+      const tile = document.createElement('img');
+      let attempt = 0;
+      tile.alt = '';
+      tile.setAttribute('role', 'presentation');
+      tile.onload = () => done(null, tile);
+      tile.onerror = (err) => {
+        if (attempt < retries) tile.src = tileUrl(source, coords.x, coords.y, coords.z, ++attempt);
+        else done(err, tile);
+      };
+      tile.src = this.getTileUrl(coords);
+      return tile;
     },
   });
-  return new Layer(url, options);
+  return new Layer('', {
+    maxZoom: maxZoomFor(source),
+    maxNativeZoom: source.maxNativeZoom,
+    minZoom: source.minZoom ?? 0,
+    attribution: source.attribution,
+    ...extra,
+  });
 }
-
-const BASE_LAYERS = [
-  {
-    id: 'google',
-    name: 'לוויין · Google',
-    create: () =>
-      L.tileLayer('https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
-        maxZoom: 20,
-        subdomains: '0123',
-        attribution: '© Google',
-      }),
-  },
-  {
-    id: 'google-hybrid',
-    name: 'לוויין עם שמות · Google',
-    create: () =>
-      L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&hl=iw', {
-        maxZoom: 20,
-        subdomains: '0123',
-        attribution: '© Google',
-      }),
-  },
-  {
-    id: 'esri',
-    name: 'לוויין · Esri',
-    create: () =>
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 19,
-        attribution: '© Esri',
-      }),
-  },
-  {
-    id: 'bing',
-    name: 'לוויין · Microsoft',
-    create: () =>
-      quadkeyLayer('https://ecn.t{s}.tiles.virtualearth.net/tiles/a{q}.jpeg?g=129', {
-        subdomains: '0123',
-        maxZoom: 19,
-        attribution: '© Microsoft',
-      }),
-  },
-  {
-    id: 'govmap',
-    name: 'מפת ישראל · Govmap',
-    create: () =>
-      L.tileLayer('https://cdnil.govmap.gov.il/xyz/heb/{z}/{x}/{y}.png', {
-        maxZoom: 20,
-        attribution: '© המרכז למיפוי ישראל',
-      }),
-  },
-  {
-    id: 'topo',
-    name: 'טופוגרפית · OpenTopoMap',
-    create: () =>
-      L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-        maxZoom: 17,
-        subdomains: 'abc',
-        attribution: '© OpenStreetMap, SRTM · © OpenTopoMap (CC-BY-SA)',
-      }),
-  },
-  {
-    id: 'roads',
-    name: 'כבישים · Microsoft',
-    create: () =>
-      quadkeyLayer('https://ecn.t{s}.tiles.virtualearth.net/tiles/r{q}.png?g=129&mkt=he-IL', {
-        subdomains: '0123',
-        maxZoom: 19,
-        attribution: '© Microsoft',
-      }),
-  },
-];
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -121,14 +80,43 @@ export function createMap(options) {
   const map = L.map(mapEl, { zoomControl: false, attributionControl: true, tap: true }).setView(ISRAEL_CENTER, 8);
   map.attributionControl.setPrefix(false);
 
+  // Zoom limits: the + button turns off at the deepest zoom, and a badge says when tiles are enlarged.
+  const zoomInBtn = area.querySelector('[data-map="zoomIn"]');
+  const digitalBadge = h('div.map-badge', { hidden: true, text: 'הגדלה דיגיטלית' });
+  area.append(digitalBadge);
+  function updateZoomState() {
+    const z = map.getZoom();
+    zoomInBtn.disabled = z >= map.getMaxZoom();
+    digitalBadge.hidden = z <= baseSource.maxNativeZoom;
+  }
+  map.on('zoomend zoomlevelschange', updateZoomState);
+
   let baseLayer = null;
+  let baseSource = getBase(settings.base);
   function setBase(id) {
-    const def = BASE_LAYERS.find((b) => b.id === id) || BASE_LAYERS[0];
+    baseSource = getBase(id);
     if (baseLayer) map.removeLayer(baseLayer);
-    baseLayer = def.create().addTo(map);
+    // Stop zooming where the source has nothing more to show (plus a little digital zoom).
+    map.setMaxZoom(maxZoomFor(baseSource));
+    baseLayer = sourceLayer(baseSource).addTo(map);
     baseLayer.bringToBack();
+    updateZoomState();
   }
   setBase(settings.base);
+
+  /** @type {Map<string, L.TileLayer>} */
+  const overlayLayers = new Map();
+  function setOverlay(id, on) {
+    const source = getOverlay(id);
+    if (!source) return;
+    if (on && !overlayLayers.has(id))
+      overlayLayers.set(id, sourceLayer(source, { zIndex: 5, maxZoom: MAX_MAP_ZOOM }).addTo(map));
+    if (!on && overlayLayers.has(id)) {
+      map.removeLayer(overlayLayers.get(id));
+      overlayLayers.delete(id);
+    }
+  }
+  for (const id of settings.overlays || []) setOverlay(id, true);
 
   const allPolygonsLayer = L.layerGroup();
   const polygonsLayer = L.layerGroup().addTo(map);
@@ -394,35 +382,54 @@ export function createMap(options) {
         h('input', {
           type: 'radio',
           name: 'base',
-          checked: settings.base === b.id,
+          checked: baseSource.id === b.id,
           onchange: () => {
             setBase(b.id);
             options.onSettings({ base: b.id });
           },
         }),
-        b.name,
+        h('span.layer-name', null, sourceLabel(b), b.note ? h('small', { text: b.note }) : null),
       );
-    const check = (text, key, apply) =>
+    const check = (text, checked, apply) =>
       h(
         'label',
         null,
-        h('input', {
-          type: 'checkbox',
-          checked: !!settings[key],
-          onchange: (e) => {
-            options.onSettings({ [key]: e.target.checked });
-            apply(e.target.checked);
-          },
-        }),
-        text,
+        h('input', { type: 'checkbox', checked, onchange: (e) => apply(e.target.checked) }),
+        h('span.layer-name', { text }),
       );
+    const setting = (text, key, apply) =>
+      check(text, !!settings[key], (on) => {
+        options.onSettings({ [key]: on });
+        apply(on);
+      });
+    const overlay = (o) =>
+      check(o.name, (settings.overlays || []).includes(o.id), (on) => {
+        const ids = new Set(settings.overlays || []);
+        on ? ids.add(o.id) : ids.delete(o.id);
+        options.onSettings({ overlays: [...ids] });
+        setOverlay(o.id, on);
+      });
+
+    const main = BASE_SOURCES.filter((b) => b.group === 'main');
+    const more = BASE_SOURCES.filter((b) => b.group === 'more');
+    const moreOverlays = OVERLAY_SOURCES.filter((o) => o.group === 'more');
+    const moreOpen = baseSource.group === 'more' || moreOverlays.some((o) => (settings.overlays || []).includes(o.id));
     layersPanel.replaceChildren(
       h('div.label', { text: 'מפת בסיס' }),
-      ...BASE_LAYERS.map(radio),
+      ...main.map(radio),
       h('hr'),
       h('div.label', { text: 'שכבות' }),
-      check('כל פוליגוני בראשית', 'bereshitAll', setAllPolygons),
-      check('קו בין הנקודות לפי הסדר', 'route', () => drawRoute()),
+      ...OVERLAY_SOURCES.filter((o) => o.group === 'main').map(overlay),
+      setting('כל פוליגוני בראשית', 'bereshitAll', setAllPolygons),
+      setting('קו בין הנקודות לפי הסדר', 'route', () => drawRoute()),
+      h('hr'),
+      h(
+        'details.layers-more',
+        { open: moreOpen },
+        h('summary', null, h('span', { text: 'עוד מפות' }), icon('chevron-down', 'icon-sm')),
+        ...more.map(radio),
+        ...moreOverlays.map(overlay),
+      ),
     );
   }
 
@@ -432,6 +439,134 @@ export function createMap(options) {
     layersPanel.hidden = !open;
     area.querySelector('[data-map="layers"]').setAttribute('aria-pressed', String(open));
   }
+
+  /* ----------------------------- area selection ------------------------- */
+  // Drag a rectangle, or tap two corners. Map panning is off meanwhile; pinch zoom still works.
+  const selectionLayer = L.layerGroup().addTo(map);
+  let selecting = false;
+  let drag = null; // { start: LatLng, x, y, moved, rect }
+  let corner = null; // first tapped corner
+  const activePointers = new Set();
+
+  function selectionStyle() {
+    return { color: cssVar('--signal'), weight: 2, dashArray: '6 5', fillOpacity: 0.08, interactive: false };
+  }
+
+  function clearSelection() {
+    selectionLayer.clearLayers();
+  }
+
+  function setSelecting(on) {
+    if (on && measuring) setMeasuring(false);
+    selecting = on;
+    drag = null;
+    corner = null;
+    clearSelection();
+    mapEl.classList.toggle('is-selecting', on);
+    area.querySelector('[data-map="snapshot"]').setAttribute('aria-pressed', String(on));
+    on ? map.dragging.disable() : map.dragging.enable();
+    if (!on) {
+      showReadout(null);
+      return;
+    }
+    toggleLayers(false);
+    const action = (text, onclick) => h('button.btn-text', { type: 'button', text, onclick });
+    showReadout(
+      h(
+        'div',
+        null,
+        h('div', { text: 'גרור מלבן על המפה, או הקש על שתי פינות' }),
+        h(
+          'div.readout-actions',
+          null,
+          action('כל התצוגה', () => finishSelection(map.getBounds())),
+          points.length ? action('סביב הנקודות', () => finishSelection(pointsBounds())) : null,
+          action('ביטול', () => setSelecting(false)),
+        ),
+      ),
+    );
+  }
+
+  function pointsBounds() {
+    const b = L.latLngBounds(points.map((p) => [p.lat, p.lon]));
+    // A lone point, or points in a row, still get a sensible frame around them.
+    const minSpan = 0.006;
+    const c = b.getCenter();
+    const dLat = Math.max(b.getNorth() - b.getSouth(), minSpan) * 0.65;
+    const dLon = Math.max(b.getEast() - b.getWest(), minSpan) * 0.65;
+    return L.latLngBounds([c.lat - dLat, c.lng - dLon], [c.lat + dLat, c.lng + dLon]);
+  }
+
+  function finishSelection(bounds) {
+    const zoom = map.getZoom();
+    setSelecting(false);
+    L.rectangle(bounds, selectionStyle()).addTo(selectionLayer);
+    options.onSnapshot?.(
+      { south: bounds.getSouth(), west: bounds.getWest(), north: bounds.getNorth(), east: bounds.getEast() },
+      zoom,
+    );
+  }
+
+  mapEl.addEventListener('pointerdown', (e) => {
+    activePointers.add(e.pointerId);
+    if (!selecting || !e.isPrimary || activePointers.size > 1) {
+      if (drag?.rect) selectionLayer.removeLayer(drag.rect);
+      drag = null;
+      return;
+    }
+    if (e.target.closest('.map-tools, .leaflet-control')) return;
+    drag = { start: map.mouseEventToLatLng(e), x: e.clientX, y: e.clientY, moved: false, rect: null };
+  });
+
+  mapEl.addEventListener('pointermove', (e) => {
+    if (!drag || activePointers.size > 1) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+    drag.moved = true;
+    const bounds = L.latLngBounds(drag.start, map.mouseEventToLatLng(e));
+    if (drag.rect) drag.rect.setBounds(bounds);
+    else drag.rect = L.rectangle(bounds, selectionStyle()).addTo(selectionLayer);
+  });
+
+  const endPointer = (e) => {
+    activePointers.delete(e.pointerId);
+    if (!drag || e.type === 'pointercancel') {
+      drag = null;
+      return;
+    }
+    const here = map.mouseEventToLatLng(e);
+    const { start, moved } = drag;
+    drag = null;
+    if (moved) {
+      finishSelection(L.latLngBounds(start, here));
+      return;
+    }
+    if (!corner) {
+      corner = here;
+      L.circleMarker(here, {
+        radius: 6,
+        color: cssVar('--signal'),
+        weight: 2,
+        fillOpacity: 1,
+        interactive: false,
+      }).addTo(selectionLayer);
+      showReadout(
+        h(
+          'div',
+          null,
+          h('div', { text: 'הקש על הפינה השנייה' }),
+          h(
+            'div.readout-actions',
+            null,
+            h('button.btn-text', { type: 'button', text: 'ביטול', onclick: () => setSelecting(false) }),
+          ),
+        ),
+      );
+      return;
+    }
+    finishSelection(L.latLngBounds(corner, here));
+  };
+  mapEl.addEventListener('pointerup', endPointer);
+  mapEl.addEventListener('pointercancel', endPointer);
 
   /* ------------------------------- fullscreen --------------------------- */
   function toggleFullscreen() {
@@ -453,7 +588,11 @@ export function createMap(options) {
     if (action === 'zoomOut') map.zoomOut();
     if (action === 'fit') fit();
     if (action === 'locate') toggleLocate();
-    if (action === 'measure') setMeasuring(!measuring);
+    if (action === 'measure') {
+      if (selecting) setSelecting(false);
+      setMeasuring(!measuring);
+    }
+    if (action === 'snapshot') setSelecting(!selecting);
     if (action === 'layers') toggleLayers();
     if (action === 'fullscreen') toggleFullscreen();
   });
@@ -468,7 +607,7 @@ export function createMap(options) {
 
   // Long press on touch / right click on desktop: add a point here.
   map.on('contextmenu', (e) => {
-    if (measuring) return;
+    if (measuring || selecting) return;
     options.onAdd(e.latlng.lat, e.latlng.lng);
   });
 
@@ -476,6 +615,7 @@ export function createMap(options) {
     if (e.key === 'Escape') {
       if (area.classList.contains('is-fullscreen')) toggleFullscreen();
       if (measuring) setMeasuring(false);
+      if (selecting) setSelecting(false);
       toggleLayers(false);
     }
   });
@@ -507,7 +647,17 @@ export function createMap(options) {
       );
     },
     hideReadout() {
-      if (!measuring) showReadout(null);
+      if (!measuring && !selecting) showReadout(null);
+    },
+    clearSelection,
+    /** What the image export needs to draw what the map shows. */
+    snapshotContext() {
+      return {
+        source: baseSource,
+        overlays: [...overlayLayers.keys()].map(getOverlay).filter(Boolean),
+        polygons: settings.bereshitAll ? options.allPolygons : currentPolygons,
+        route: !!settings.route,
+      };
     },
     invalidate() {
       map.invalidateSize();
