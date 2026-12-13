@@ -1,8 +1,8 @@
-## מה השתנה
+## Summary
 
-## איך נבדק
+## Testing
 
-- [ ] `npm run check` עובר (lint, פורמט, בדיקות יחידה)
-- [ ] `npm run test:e2e` עובר
-- [ ] נבדק ידנית בטלפון
-- [ ] אם יש שינוי שמשתמשים יראו: עודכנו `CHANGELOG.md` והגרסה (`package.json` + `index.html`)
+- [ ] `npm run check` passes (lint, format, unit tests)
+- [ ] `npm run test:e2e` passes
+- [ ] Checked manually on a phone
+- [ ] User-facing change: `CHANGELOG.md` and version (`package.json` + `index.html`) updated

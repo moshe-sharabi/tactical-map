@@ -1,32 +1,34 @@
-# שינויים
+# Changelog
 
-הפורמט מבוסס על [Keep a Changelog](https://keepachangelog.com/), והגרסאות לפי [SemVer](https://semver.org/).
+All notable changes to this project are documented here.
+The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [1.2.0]
 
-### תוקן
+### Fixed
 
-- **אבטחה:** טקסט שהודבק הוכנס לדף כ-HTML בלי escaping, כך שהודעה עם תגית כמו `<img onerror=...>` הריצה קוד. עכשיו כל הטקסט מוצג כטקסט, גם בחלוניות המפה.
-- קובץ KML נשבר כששם נקודה הכיל `&` או `<`.
-- זיהוי שגוי בתוך רצף ספרות ארוך: מתוך `1234567/654321` זוהתה "נקודה" `234567/654321` בים התיכון.
-- בתצוגת מסך מלא, הפאנל התחתון הסתיר את כפתור "סגור מסך מלא". הכפתור עבר לראש המסך.
-- שכבת הלוויין של Google נטענה ב-`http`, ועכשיו ב-`https`.
-- בשם קובץ הייצוא, התאריך והשעה לקוחים עכשיו מאותו אזור זמן (קודם התאריך היה UTC והשעה מקומית).
+- **Security:** pasted text was inserted into the page as unescaped HTML, so a message containing e.g.
+  `<img onerror=...>` executed script. All text, including map popups, is now escaped.
+- KML export produced invalid XML when a point name contained `&` or `<`.
+- Coordinates were matched inside longer digit runs: `1234567/654321` yielded a bogus point `234567/654321` in the sea.
+- In full-screen mode the bottom panel covered the "exit full screen" button; it now sits at the top of the screen.
+- Google satellite tiles were requested over `http`; they now use `https`.
+- Export file names now take both date and time from local time (the date used to be UTC).
 
-### שונה
+### Changed
 
-- הקוד פוצל מקובץ אחד למודולים: לוגיקה, מפה, ממשק ונתונים.
-- Leaflet מוגש מתוך האתר ולא מ-unpkg.
-- העתקה ללוח דרך `navigator.clipboard`, עם הדרך הישנה כגיבוי.
-- הודעות שגיאה מוצגות בשורת הסטטוס במקום בחלון `alert`.
-- כפתורים נגישים מהמקלדת, ונוסף `Ctrl+Enter` להמרה.
+- Split the single HTML file into modules: logic, map, UI and data.
+- Leaflet is self-hosted instead of loaded from unpkg.
+- Copy uses `navigator.clipboard` with a legacy fallback.
+- Errors are shown in the status line instead of `alert()`.
+- Buttons are keyboard-accessible; `Ctrl+Enter` converts.
 
-### נוסף
+### Added
 
-- בדיקות יחידה (`node:test`) ובדיקות דפדפן (Playwright, דסקטופ ומובייל).
-- ESLint, Prettier, ו-CI ב-GitHub Actions.
-- README, CHANGELOG, Dependabot ותבנית ל-Pull Request.
+- Unit tests (`node:test`) and browser tests (Playwright, desktop and mobile).
+- ESLint, Prettier and GitHub Actions CI.
+- README, CHANGELOG, Dependabot and a pull request template.
 
 ## [1.1.2]
 
-הגרסה האחרונה כקובץ HTML יחיד.
+Last single-file version.

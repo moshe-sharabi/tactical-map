@@ -83,9 +83,9 @@ button:active { transform: scale(0.98); opacity: 0.9; }
 .map-fs-btn { position: absolute; bottom: 15px; left: 10px; z-index: 10000; background: rgba(0,0,0,0.7); color: white; border: 1px solid #555; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; transition: 0.2s; }
 .map-fs-btn:hover { background: rgba(0,0,0,0.9); }
 
-/* המיקום של כפתור המסך המלא במצב מסך מלא */
+/* Full-screen button position while in full-screen mode */
 .map-fullscreen .map-fs-btn {
-    /* בראש המסך, במרכז: הפאנל התחתון בגובה משתנה והסתיר את הכפתור */
+    /* Top center: the bottom panel has a variable height and used to cover the button */
     top: 12px;
     bottom: auto;
     left: 50%;

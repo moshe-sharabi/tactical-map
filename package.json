@@ -2,7 +2,7 @@
   "name": "tactical-map",
   "version": "1.2.0",
   "private": true,
-  "description": "ממיר נ.צ. טקטי - המרת נקודות ציון UTM מהודעות טקסט למפה, KML וקובץ מרשם",
+  "description": "Find UTM coordinates in free-text messages and convert them to map links, a map view, KML and Evo .pr files",
   "type": "module",
   "homepage": "https://moshe-sharabi.github.io/tactical-map/",
   "repository": {

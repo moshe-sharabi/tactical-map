@@ -1,65 +1,67 @@
-# ממיר נ.צ. טקטי
+# Tactical Coordinate Converter
 
 [![CI](https://github.com/moshe-sharabi/tactical-map/actions/workflows/ci.yml/badge.svg)](https://github.com/moshe-sharabi/tactical-map/actions/workflows/ci.yml)
 
-**לאתר:** https://moshe-sharabi.github.io/tactical-map/
+**Live:** https://moshe-sharabi.github.io/tactical-map/
 
-כלי וובי להמרת נקודות ציון (UTM, אזור 36) מתוך הודעות טקסט חופשיות לקישורי Google Maps.
-הכלי מציג את הנקודות על מפה, מזהה באילו פוליגונים של "מפת בראשית" הן נמצאות, ומייצא אותן ל-KML ולקובץ מרשם (`.pr`) של רחפני Evo.
+A web tool that finds UTM coordinates (zone 36N) in free-text messages and converts them to Google Maps links.
+It shows the points on a map, detects which "Bereshit map" polygons contain them, and exports them to KML
+and to a prescription file (`.pr`) for Evo drone controllers.
 
-הכל רץ בדפדפן. שום מידע לא נשלח לשרת, חוץ מבקשות לאריחי המפה.
+Everything runs in the browser. No data is sent anywhere except map tile requests.
+The UI is in Hebrew (RTL).
 
-## שימוש
+## Usage
 
-1. מדביקים הודעה עם נ.צ. בפורמט `724021/547439` או `724021/3547439`.
-2. לוחצים **המר**, או **הדבק וסע** כדי לקרוא ישר מהלוח (גם `Ctrl+Enter` ממיר).
-3. אחרי ההמרה אפשר להציג את הנקודות על מפה, להעתיק את הטקסט עם הקישורים, או לייצא ל-KML ולקובץ מרשם.
+1. Paste a message containing coordinates such as `724021/547439` or `724021/3547439`.
+2. Press **Convert**, or **Paste & Go** to read straight from the clipboard (`Ctrl+Enter` also converts).
+3. Show the points on the map, copy the annotated text, or export to KML / `.pr`.
 
-שם הנקודה נלקח מהטקסט שלפני הנ.צ. באותה שורה, ואם אין שם טקסט, מהשורה הקודמת.
+A point is named after the text preceding it on the same line, or the previous line if there is none.
 
-## פיתוח
+## Development
 
-צריך Node.js 20 ומעלה.
+Requires Node.js 20+.
 
 ```bash
 npm install
-npm start            # שרת מקומי בכתובת http://localhost:8080
-npm test             # בדיקות יחידה (node:test)
-npm run test:e2e     # בדיקות דפדפן (Playwright, דסקטופ ומובייל)
-npm run check        # lint + בדיקת פורמט + בדיקות יחידה
-npm run format       # פורמט אוטומטי (Prettier)
+npx playwright install chromium   # first time only, for e2e tests
+npm start                         # http://localhost:8080
+npm test                          # unit tests (node:test)
+npm run test:e2e                  # browser tests (Playwright, desktop + mobile)
+npm run check                     # lint + format check + unit tests
+npm run format                    # auto-format (Prettier)
 ```
 
-בהרצה ראשונה של בדיקות הדפדפן צריך להתקין את הדפדפן: `npx playwright install chromium`.
+The site is plain static files with no build step; GitHub Pages serves the `main` branch as is.
 
-האתר הוא קבצים סטטיים בלבד, בלי שלב build. GitHub Pages מגיש את הענף `main` כמו שהוא.
-
-### מבנה
+### Project layout
 
 ```
-index.html                 מבנה הדף
-css/style.css              עיצוב
-js/app.js                  ממשק: כפתורים, מצבי תצוגה, הורדות
-js/map.js                  המפה (Leaflet) ושכבות הרקע
-js/lib/                    לוגיקה טהורה בלי DOM, מכוסה בבדיקות יחידה
-  coords.js                המרת UTM ל-WGS84
-  parser.js                זיהוי נ.צ. בטקסט, שמות נקודות, HTML בטוח
-  geometry.js              נקודה בתוך פוליגון
-  export.js                KML וקובץ מרשם
-  escape.js                escaping ל-HTML/XML
-data/bereshit-polygons.js  פוליגוני מפת בראשית
-vendor/leaflet-1.9.4/      Leaflet (BSD-2), מוגש מהאתר עצמו ולא מ-CDN
-tests/unit/                בדיקות יחידה
-tests/e2e/                 בדיקות דפדפן
-scripts/serve.js           שרת סטטי לפיתוח ולבדיקות
+index.html                 page markup
+css/style.css              styles
+js/app.js                  UI: buttons, view state, downloads
+js/map.js                  Leaflet map and base layers
+js/lib/                    DOM-free logic, covered by unit tests
+  coords.js                UTM -> WGS84 conversion
+  parser.js                coordinate detection, point naming, safe HTML rendering
+  geometry.js              point-in-polygon
+  export.js                KML and .pr builders
+  escape.js                HTML/XML escaping
+data/bereshit-polygons.js  Bereshit map polygons
+vendor/leaflet-1.9.4/      Leaflet (BSD-2-Clause), self-hosted
+tests/unit/                unit tests
+tests/e2e/                 browser tests
+scripts/serve.js           static server for development and tests
 ```
 
-## תהליך עבודה
+## Workflow
 
-- כל שינוי נעשה בענף נפרד ונכנס ל-`main` דרך Pull Request.
-- CI (GitHub Actions) מריץ lint, בדיקת פורמט, בדיקות יחידה ובדיקות דפדפן על כל PR ועל כל push ל-`main`.
-- שינוי שמשתמשים יראו נרשם ב-[`CHANGELOG.md`](CHANGELOG.md), עם עדכון הגרסה ב-`package.json` ובתחתית `index.html` (בדיקה מוודאת ששני המקומות זהים).
+- Work happens on feature branches and lands in `main` through pull requests.
+- CI (GitHub Actions) runs lint, format check, unit tests and browser tests on every PR and push to `main`.
+- User-facing changes are recorded in [`CHANGELOG.md`](CHANGELOG.md), and the version is bumped in both
+  `package.json` and the `index.html` footer (a test keeps them in sync).
 
-## דיוק
+## Accuracy
 
-ההמרה נבדקת מול PROJ על נקודות מצפון הארץ ועד אילת. הסטייה המקסימלית היא פחות מ-10 ס"מ.
+The UTM conversion is tested against PROJ on points from the north of Israel to Eilat; the maximum error is under 10 cm.
