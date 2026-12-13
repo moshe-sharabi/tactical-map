@@ -1,0 +1,79 @@
+// Service worker: makes the app work offline after the first visit.
+// App files: network first (so updates arrive), falling back to the cache when offline.
+// Map tiles and other third-party requests are not cached.
+const CACHE = 'tactical-map-v2.0.0';
+
+const APP_SHELL = [
+  './',
+  'index.html',
+  'manifest.webmanifest',
+  'css/app.css',
+  'js/app.js',
+  'js/version.js',
+  'js/core/bounds.js',
+  'js/core/escape.js',
+  'js/core/formats.js',
+  'js/core/geometry.js',
+  'js/core/io.js',
+  'js/core/links.js',
+  'js/core/parse.js',
+  'js/core/points.js',
+  'js/core/share.js',
+  'js/geo/angles.js',
+  'js/geo/itm.js',
+  'js/geo/measure.js',
+  'js/geo/mgrs.js',
+  'js/geo/tm.js',
+  'js/geo/utm.js',
+  'js/ui/dom.js',
+  'js/ui/feedback.js',
+  'js/ui/map.js',
+  'js/ui/sheets.js',
+  'js/ui/storage.js',
+  'data/bereshit-polygons.js',
+  'assets/icons.svg',
+  'assets/mark.svg',
+  'assets/icon.svg',
+  'assets/icon-192.png',
+  'assets/fonts/ibm-plex-sans-hebrew-hebrew-400-normal.woff2',
+  'assets/fonts/ibm-plex-sans-hebrew-hebrew-500-normal.woff2',
+  'assets/fonts/ibm-plex-sans-hebrew-hebrew-600-normal.woff2',
+  'assets/fonts/ibm-plex-sans-hebrew-latin-400-normal.woff2',
+  'assets/fonts/ibm-plex-sans-hebrew-latin-500-normal.woff2',
+  'assets/fonts/ibm-plex-sans-hebrew-latin-600-normal.woff2',
+  'assets/fonts/ibm-plex-mono-latin-400-normal.woff2',
+  'assets/fonts/ibm-plex-mono-latin-500-normal.woff2',
+  'assets/fonts/ibm-plex-mono-latin-600-normal.woff2',
+  'vendor/leaflet-1.9.4/leaflet.js',
+  'vendor/leaflet-1.9.4/leaflet.css',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)));
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  event.respondWith(
+    fetch(request)
+      .then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(request, { ignoreSearch: true }).then((hit) => hit || caches.match('index.html'))),
+  );
+});

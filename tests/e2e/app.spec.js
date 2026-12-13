@@ -3,13 +3,19 @@ import { readFile } from 'node:fs/promises';
 
 const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
 
+const JERUSALEM = '31.768300, 35.213700';
+
 test.beforeEach(async ({ page }) => {
-  // Map tiles come from third-party servers; keep tests offline and deterministic.
+  // Map tiles and the elevation API are third-party; keep tests offline and deterministic.
   await page.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
 
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
-  page.on('console', (msg) => msg.type() === 'error' && !/net::ERR_FAILED/.test(msg.text()) && errors.push(msg.text()));
+  page.on(
+    'console',
+    (msg) =>
+      msg.type() === 'error' && !/net::ERR_FAILED|Failed to load resource/.test(msg.text()) && errors.push(msg.text()),
+  );
   page.errors = errors;
 
   await page.goto('/');
@@ -19,131 +25,204 @@ test.afterEach(async ({ page }) => {
   expect(page.errors, 'no JavaScript errors on the page').toEqual([]);
 });
 
-async function convertDemo(page) {
-  await page.getByRole('button', { name: /הדגמה/ }).click();
-  await page.getByRole('button', { name: /המר/ }).click();
+const isMobile = (page) => page.viewportSize().width < 960;
+
+async function enter(page, text) {
+  await page.locator('#input').fill(text);
 }
 
-test('shows the version from package.json', async ({ page }) => {
-  await expect(page.locator('#appVersion')).toHaveText(`v${pkg.version}`);
+async function chooseFormat(page, label) {
+  await page.locator('#formats').getByRole('button', { name: label, exact: true }).click();
+}
+
+const points = (page) => page.locator('#pointsView li.point');
+
+test('shows the empty state with examples', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: 'הדבק הודעה, נ.צ. או קישור' })).toBeVisible();
+  await expect(page.locator('#pointsView table code')).toHaveCount(8);
+  await expect(page.locator('#copyBtn')).toBeDisabled();
 });
 
-test('converts the demo message', async ({ page }) => {
-  await convertDemo(page);
+test('parses the sample message and names the points', async ({ page }) => {
+  await page.getByRole('button', { name: 'נסה עם הודעה לדוגמה' }).click();
+  await expect(points(page)).toHaveCount(3);
+  await expect(page.locator('#status')).toContainText('3 נקודות');
+  await expect(page.locator('#status')).toContainText('בראשית');
+  await expect(points(page).locator('.point-name')).toHaveText(['נקודת כינוס', 'תצפית', 'מעיין']);
+  await expect(page.locator('#copyBtn')).toBeEnabled();
+});
 
-  await expect(page.locator('#status')).toHaveText('זוהו 3 נקודות.');
-  await expect(page.locator('#outputText a')).toHaveCount(3);
-  await expect(page.locator('#outputText a').first()).toHaveAttribute(
-    'href',
-    'https://www.google.com/maps?q=32.0409755,35.3724699',
+test('every format converts the same point', async ({ page }) => {
+  await enter(page, 'יעד 31.7683, 35.2137');
+  const expected = {
+    UTM: '709643/516887',
+    ITM: '220333/630626',
+    WGS84: JERUSALEM,
+    MGRS: '36R YA 09643 16886',
+  };
+  for (const [label, value] of Object.entries(expected)) {
+    await chooseFormat(page, label);
+    await expect(points(page).locator('.point-coord')).toHaveText(value);
+  }
+});
+
+test('reads a Google Maps link and converts it to UTM', async ({ page }) => {
+  await enter(
+    page,
+    'הנה https://www.google.com/maps/place/Western+Wall/@31.7767,35.2345,17z/data=!3d31.7767!4d35.2345',
   );
-  await expect(page.locator('#polygonSummary')).toHaveText('מפת בראשית: 214, 222');
-  await expect(page.locator('#inputText')).toBeHidden();
+  await expect(points(page)).toHaveCount(1);
+  await chooseFormat(page, 'UTM');
+  await expect(points(page).locator('.point-coord')).toHaveText(/^\d{6}\/\d{6}$/);
+  await expect(points(page).locator('.point-meta')).toContainText('Google');
 });
 
-test('pasted HTML is shown as text, never executed', async ({ page }) => {
-  let dialogOpened = false;
-  page.on('dialog', (dialog) => {
-    dialogOpened = true;
-    return dialog.dismiss();
-  });
+test('converts a whole message, in replace and append modes', async ({ page }) => {
+  await enter(page, 'כינוס ב-31.7683, 35.2137 בשעה 10');
+  await chooseFormat(page, 'ITM');
+  await page.getByRole('tab', { name: /הודעה/ }).click();
+  const out = page.locator('#messageView .message-output');
+  await expect(out).toHaveText('כינוס ב-220333/630626 בשעה 10');
 
-  await page.locator('#inputText').fill('<img src=x onerror="alert(1)"> 724021/547439');
-  await page.getByRole('button', { name: /המר/ }).click();
-
-  await expect(page.locator('#outputText')).toContainText('<img src=x onerror="alert(1)">');
-  await expect(page.locator('#outputText img')).toHaveCount(0);
-  expect(dialogOpened).toBe(false);
+  await page.getByRole('button', { name: 'הצג גם את המקור' }).click();
+  await expect(out).toContainText('31.7683, 35.2137');
+  await expect(out).toContainText('220333/630626');
 });
 
-test('shows points and Bereshit polygons on the map', async ({ page }) => {
-  await convertDemo(page);
-  await page.getByRole('button', { name: /הצג מפה/ }).click();
+test('point details: all representations, rename, delete', async ({ page }) => {
+  await enter(page, 'יעד 31.7683, 35.2137\nשני 220333/630626');
+  await expect(points(page)).toHaveCount(2);
 
-  await expect(page.locator('#map')).toBeVisible();
-  await expect(page.locator('.leaflet-marker-icon')).toHaveCount(3);
-  await expect(page.locator('path.leaflet-interactive')).toHaveCount(2);
+  await points(page).first().locator('.point-row').click();
+  const details = points(page).first();
+  await expect(details).toContainText('709643/516887');
+  await expect(details).toContainText('36R YA 09643 16886');
+  await expect(details.getByRole('link', { name: 'Waze' })).toHaveAttribute(
+    'href',
+    /waze\.com\/ul\?ll=31\.768300,35\.213700/,
+  );
 
-  await page.locator('.leaflet-marker-icon').first().click();
-  await expect(page.locator('.leaflet-popup-content')).toContainText('724021/547439');
+  const name = details.getByRole('textbox', { name: 'שם הנקודה' });
+  await name.fill('מחסום');
+  await name.press('Tab');
+  await expect(points(page).first().locator('.point-name')).toHaveText('מחסום');
 
-  await page.getByRole('button', { name: /סגור מפה/ }).click();
-  await expect(page.locator('#map')).toBeHidden();
-  await expect(page.getByRole('button', { name: /הצג מפה/ })).toBeVisible();
+  await points(page).first().getByRole('button', { name: 'הסר' }).click();
+  await expect(points(page)).toHaveCount(1);
+  await expect(points(page).locator('.point-name')).toHaveText('שני');
 });
 
-test('full-screen map toggles', async ({ page }) => {
-  await convertDemo(page);
-  await page.getByRole('button', { name: /הצג מפה/ }).click();
-  await page.getByRole('button', { name: /מסך מלא/ }).click();
-  await expect(page.locator('#map-container')).toHaveClass(/map-fullscreen/);
-  await page.getByRole('button', { name: /סגור מסך מלא/ }).click();
-  await expect(page.locator('#map-container')).not.toHaveClass(/map-fullscreen/);
+test('an ambiguous grid pair can be read the other way', async ({ page }) => {
+  await enter(page, '220333/630626');
+  await points(page).first().locator('.point-row').click();
+  const select = points(page).first().locator('select');
+  await expect(select).toBeVisible();
+  const before = await points(page).first().locator('.rep-value').first().textContent();
+  await select.selectOption({ index: 1 });
+  await expect(points(page).first().locator('.rep-value').first()).not.toHaveText(before);
 });
 
-test('downloads a KML file', async ({ page }) => {
-  await convertDemo(page);
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: /KML/ }).click(),
-  ]);
-
-  expect(download.suggestedFilename()).toMatch(/^Map_\d{8}_\d{4}_\w+\.kml$/);
-  const kml = await readFile(await download.path(), 'utf8');
-  expect(kml.match(/<Placemark>/g)).toHaveLength(3);
-  expect(kml).toContain('<name>1 - עין רשאש</name>');
+test('copies a single coordinate', async ({ page }) => {
+  await enter(page, '220333/630626');
+  await chooseFormat(page, 'ITM');
+  await points(page).first().getByRole('button', { name: 'העתק 220333/630626', exact: true }).click();
+  await expect(page.locator('#toast')).toContainText('220333/630626');
 });
 
-test('downloads a prescription (.pr) file', async ({ page }) => {
-  await convertDemo(page);
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: /קובץ מרשם/ }).click(),
-  ]);
+test('shows markers on the map and adds a point with a long press', async ({ page }) => {
+  await page.getByRole('button', { name: 'נסה עם הודעה לדוגמה' }).click();
+  if (isMobile(page)) await page.getByRole('tab', { name: /מפה/ }).click();
+  await expect(page.locator('#map .pin')).toHaveCount(3);
 
-  expect(download.suggestedFilename()).toMatch(/\.pr$/);
-  const pr = JSON.parse(await readFile(await download.path(), 'utf8'));
-  expect(pr.sketches).toHaveLength(3);
-  expect(pr.sketches[2].options.text).toBe('3 - עין בובין');
+  const box = await page.locator('#map').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3, { button: 'right' });
+  await expect(page.locator('#map .pin')).toHaveCount(4);
 });
 
-test('back to edit keeps the original text', async ({ page }) => {
-  await convertDemo(page);
-  await page.getByRole('button', { name: /חזור לעריכה/ }).click();
-
-  await expect(page.locator('#inputText')).toBeVisible();
-  await expect(page.locator('#inputText')).toHaveValue(/עין רשאש/);
-  await expect(page.locator('#outputControls')).toBeHidden();
+test('opens points from a shared link', async ({ page }) => {
+  await page.goto('/#p=31.768300,35.213700,%D7%A0%D7%A7%D7%95%D7%93%D7%94~32.040975,35.372470,B');
+  if (isMobile(page)) {
+    await expect(page.locator('#map .pin')).toHaveCount(2);
+    await page.getByRole('tab', { name: /נקודות/ }).click();
+  }
+  await expect(points(page)).toHaveCount(2);
+  await expect(points(page).first().locator('.point-name')).toHaveText('נקודה');
 });
 
-test('message without coordinates shows an error and no map button', async ({ page }) => {
-  await page.locator('#inputText').fill('הודעה בלי נקודות');
-  await page.getByRole('button', { name: /המר/ }).click();
+test('exports KML and an Evo prescription', async ({ page }) => {
+  await enter(page, 'יעד 31.7683, 35.2137\nשני 32.040975, 35.37247');
 
-  await expect(page.locator('#status')).toHaveText('לא נמצאו נ.צ תקינים.');
-  await expect(page.getByRole('button', { name: /הצג מפה/ })).toBeHidden();
+  await page.locator('#exportBtn').click();
+  let download = page.waitForEvent('download');
+  await page.getByRole('button', { name: /KML/ }).click();
+  let file = await download;
+  expect(file.suggestedFilename()).toMatch(/^Map_\d{8}_\d{4}_[A-Z0-9]+\.kml$/);
+  const kml = await readFile(await file.path(), 'utf8');
+  expect(kml).toContain('<name>יעד</name>');
+  expect(kml).toContain('35.2137000,31.7683000');
+
+  await page.locator('#exportBtn').click();
+  download = page.waitForEvent('download');
+  await page.getByRole('button', { name: /מרשם Evo/ }).click();
+  file = await download;
+  expect(file.suggestedFilename()).toMatch(/\.pr$/);
+  const pr = JSON.parse(await readFile(await file.path(), 'utf8'));
+  expect(Object.keys(pr)).toEqual(['prescription', 'sketches']);
+  expect(pr.sketches).toHaveLength(2);
 });
 
-test('empty input asks for text', async ({ page }) => {
-  await page.getByRole('button', { name: /המר/ }).click();
-  await expect(page.locator('#status')).toHaveText('אנא הזן טקסט');
-  await expect(page.locator('#inputText')).toBeVisible();
+test('imports a GPX file', async ({ page }) => {
+  const gpx =
+    '<?xml version="1.0"?><gpx version="1.1"><wpt lat="31.7683" lon="35.2137"><name>ממקובץ</name></wpt></gpx>';
+  await page
+    .locator('#fileInput')
+    .setInputFiles({ name: 'route.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx) });
+  await expect(points(page)).toHaveCount(1);
+  await expect(points(page).locator('.point-name')).toHaveText('ממקובץ');
 });
 
-test('Ctrl+Enter converts', async ({ page }) => {
-  await page.locator('#inputText').fill('724021/547439');
-  await page.locator('#inputText').press('Control+Enter');
-  await expect(page.locator('#status')).toHaveText('זוהו 1 נקודות.');
+test('renders names as text, never as HTML', async ({ page }) => {
+  await enter(page, '<img src=x onerror="window.__xss=1"> 220333/630626');
+  await expect(points(page)).toHaveCount(1);
+  await expect(page.locator('#pointsView img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
 });
 
-test('export info dialog opens and closes', async ({ page }) => {
-  await convertDemo(page);
-  await page.getByRole('button', { name: /מידע על קבצי ייצוא/ }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toBeHidden();
+test('explains short links that cannot be resolved', async ({ page }) => {
+  await enter(page, 'https://maps.app.goo.gl/AbCdEf123');
+  await expect(page.locator('#pointsView')).toContainText('קישור מקוצר');
+  await expect(points(page)).toHaveCount(0);
+});
 
-  await page.getByRole('button', { name: /מידע על קבצי ייצוא/ }).click();
-  await page.getByRole('button', { name: 'סגור', exact: true }).click();
-  await expect(page.getByRole('dialog')).toBeHidden();
+test('cycles themes and remembers the choice', async ({ page }) => {
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  const seen = new Set([await theme()]);
+  for (let i = 0; i < 3; i++) {
+    await page.locator('#themeBtn').click();
+    seen.add(await theme());
+  }
+  expect([...seen].sort()).toEqual(['dark', 'light', 'night']);
+  const current = await theme();
+  await page.reload();
+  expect(await theme()).toBe(current);
+});
+
+test('restores the last session after a reload', async ({ page }) => {
+  await enter(page, 'יעד 220333/630626');
+  await expect(points(page)).toHaveCount(1);
+  await page.waitForTimeout(400);
+  await page.reload();
+  await expect(page.locator('#input')).toHaveValue('יעד 220333/630626');
+  await expect(points(page)).toHaveCount(1);
+});
+
+test('the menu shows the version and the credit', async ({ page }) => {
+  await page.getByRole('button', { name: 'תפריט' }).click();
+  const sheet = page.locator('#sheet');
+  await expect(sheet).toContainText(pkg.version);
+  await expect(sheet.getByRole('link', { name: /וואטסאפ|WhatsApp/ })).toHaveAttribute(
+    'href',
+    'https://wa.me/972546405831',
+  );
+  await expect(sheet).toContainText('משה שרעבי');
 });

@@ -4,20 +4,49 @@
 
 **Live:** https://moshe-sharabi.github.io/tactical-map/
 
-A web tool that finds UTM coordinates (zone 36N) in free-text messages and converts them to Google Maps links.
-It shows the points on a map, detects which "Bereshit map" polygons contain them, and exports them to KML
-and to a prescription file (`.pr`) for Evo drone controllers.
+Paste a message, a coordinate or a map link, and get every point in it converted to the format you need,
+on a map, with the "Bereshit map" polygons that contain it. Built for phones in the field; the UI is in Hebrew (RTL).
 
-Everything runs in the browser. No data is sent anywhere except map tile requests.
-The UI is in Hebrew (RTL).
+Everything runs in the browser, on static GitHub Pages. Nothing you paste leaves the device; the only network
+requests are map tiles and, when a point is expanded, its elevation.
 
-## Usage
+## Features
 
-1. Paste a message containing coordinates such as `724021/547439` or `724021/3547439`.
-2. Press **Convert**, or **Paste & Go** to read straight from the clipboard (`Ctrl+Enter` also converts).
-3. Show the points on the map, copy the annotated text, or export to KML / `.pr`.
+- **Reads** coordinates anywhere in free text, in any of these formats:
 
-A point is named after the text preceding it on the same line, or the previous line if there is none.
+  | Format                | Examples                                                                                                 |
+  | --------------------- | -------------------------------------------------------------------------------------------------------- |
+  | UTM 36N (field form)  | `709643/516887`, `709643/3516887`, `709643 516887`, northing first                                       |
+  | ITM (Israeli grid)    | `220333/630626`                                                                                          |
+  | MGRS                  | `36R YA 09643 16886`, `36RYA0964316886`                                                                  |
+  | Decimal degrees       | `31.7683, 35.2137`, `31.7683N 35.2137E`, lon/lat order                                                   |
+  | Degrees-minutes(-sec) | `31°46'05.9"N 35°12'49.3"E`, `N31°46.098' E35°12.822'`                                                   |
+  | Map links             | Google Maps (place, search, directions, `@` view), Waze, Apple Maps, OpenStreetMap, Bing, Govmap, `geo:` |
+
+  Grid pairs are ambiguous (UTM or ITM, either order). The parser ranks the readings by whether they fall
+  inside Israel, picks the best one and keeps the rest one tap away.
+
+- **Converts** every point, or the whole message in place, to UTM, ITM, WGS84, DMS, MGRS, a Google Maps link
+  or a Waze link, either replacing the original coordinates or showing both.
+- **Names** each point from the text around it (`נקודת כינוס: 724021/547439` → "נקודת כינוס").
+- **Point details:** every representation with one-tap copy, elevation, distance and bearing from the previous
+  point and from your location (degrees or mils), links to Google Maps, Waze, Apple Maps and Govmap,
+  rename, and remove.
+- **Map:** Google, satellite, Esri, Bing, Govmap, topographic and road base layers; Bereshit polygons for the
+  points or all of them; drag points to move them; long-press to add one; route line; measure tool;
+  your location; full screen.
+- **Export** to KML, GPX, GeoJSON, CSV and Evo prescription (`.pr`); **import** the same formats.
+- **Share** the converted message together with a link that reopens the same points (encoded in the URL
+  fragment, so no server is involved).
+- Light, dark and red **night** themes; recent sessions in history; installable as an app (PWA) that works
+  offline and receives text shared from other apps on Android.
+
+### Short links
+
+`maps.app.goo.gl` links do not contain the location. Resolving them means following a redirect on Google's
+server, which a browser page cannot do across origins (CORS). The app explains this and asks for the full
+link instead. Resolving them automatically would need a tiny proxy (for example a free Cloudflare Worker);
+it is deliberately not part of this repository.
 
 ## Development
 
@@ -33,35 +62,51 @@ npm run check                     # lint + format check + unit tests
 npm run format                    # auto-format (Prettier)
 ```
 
-The site is plain static files with no build step; GitHub Pages serves the `main` branch as is.
+The site is plain static files and native ES modules, with no build step; GitHub Pages serves `main` as is.
 
 ### Project layout
 
 ```
 index.html                 page markup
-css/style.css              styles
-js/app.js                  UI: buttons, view state, downloads
-js/map.js                  Leaflet map and base layers
-js/lib/                    DOM-free logic, covered by unit tests
-  coords.js                UTM -> WGS84 conversion
-  parser.js                coordinate detection, point naming, safe HTML rendering
-  geometry.js              point-in-polygon
-  export.js                KML and .pr builders
-  escape.js                HTML/XML escaping
+css/app.css                styles and design tokens (see docs/DESIGN.md)
+js/app.js                  controller: state, rendering, actions
+js/ui/                     DOM code: map, sheets, storage, feedback, DOM helpers
+js/core/                   DOM-free logic, unit tested
+  parse.js                 finds coordinates in text and names them
+  links.js                 reads map links
+  formats.js               output formats and message conversion
+  points.js                applies user edits to detected points
+  io.js                    import and export (KML, GPX, GeoJSON, CSV, .pr)
+  share.js                 share links
+js/geo/                    geodesy: transverse Mercator, UTM, ITM, MGRS, DMS, geohash, distances
 data/bereshit-polygons.js  Bereshit map polygons
+assets/                    fonts (IBM Plex, OFL), icons (Lucide, ISC), app icons
 vendor/leaflet-1.9.4/      Leaflet (BSD-2-Clause), self-hosted
-tests/unit/                unit tests
+sw.js, manifest.webmanifest  offline support and install
+tests/unit/                unit tests; tests/fixtures/ holds PROJ reference data
 tests/e2e/                 browser tests
-scripts/serve.js           static server for development and tests
+scripts/                   dev server, icon renderer
+docs/DESIGN.md             design direction, tokens and review checklist
 ```
+
+## Accuracy
+
+The projections use the Krüger series (Karney 2011) and the EPSG:1074 datum transformation for ITM, the same one
+PROJ uses by default. Unit tests compare them with PROJ (`tests/fixtures/generate_proj_reference.py`) on points from
+the north of Israel to Eilat: UTM and ITM agree to under 1 mm; MGRS is checked against the `mgrs` package and
+distances against PROJ's geodesic.
 
 ## Workflow
 
 - Work happens on feature branches and lands in `main` through pull requests.
 - CI (GitHub Actions) runs lint, format check, unit tests and browser tests on every PR and push to `main`.
-- User-facing changes are recorded in [`CHANGELOG.md`](CHANGELOG.md), and the version is bumped in both
-  `package.json` and the `index.html` footer (a test keeps them in sync).
+- User-facing changes are recorded in [`CHANGELOG.md`](CHANGELOG.md). The version lives in `package.json`,
+  `js/version.js` and the service worker cache name; a test keeps them in sync.
 
-## Accuracy
+## License
 
-The UTM conversion is tested against PROJ on points from the north of Israel to Eilat; the maximum error is under 10 cm.
+[MIT](LICENSE) © Moshe Sharabi.
+
+Bundled third-party files keep their own licenses: Leaflet (BSD-2-Clause, `vendor/leaflet-1.9.4/`),
+IBM Plex fonts (SIL Open Font License 1.1, `assets/fonts/OFL.txt`) and Lucide icons (ISC, `assets/LUCIDE-LICENSE.txt`).
+The Bereshit map polygons in `data/` come from the [Bereshit map project](https://yuvalbublil2.github.io/Bereshit-map/).

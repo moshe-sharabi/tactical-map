@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPointInPolygon, findContainingPolygons } from '../../js/lib/geometry.js';
-import { parseCoordinates } from '../../js/lib/parser.js';
+import { isPointInPolygon, findContainingPolygons } from '../../js/core/geometry.js';
+import { parseText } from '../../js/core/parse.js';
 import BERESHIT_POLYGONS from '../../data/bereshit-polygons.js';
 
 const SQUARE = [
@@ -42,11 +42,11 @@ test('Bereshit polygon data is well-formed', () => {
 });
 
 test('findContainingPolygons: demo points -> same polygons as v1.1.2', () => {
-  const points = parseCoordinates('724021/547439\n716912/549590\n702385/3533182');
+  const points = parseText('724021/547439\n716912/549590\n702385/3533182').detections.map((d) => d.interpretations[0]);
   assert.deepEqual(findContainingPolygons(points, BERESHIT_POLYGONS), ['214', '222']);
 });
 
 test('findContainingPolygons: point outside every polygon', () => {
-  const points = parseCoordinates('650000/3600000');
+  const points = parseText('650000/3600000').detections.map((d) => d.interpretations[0]);
   assert.deepEqual(findContainingPolygons(points, BERESHIT_POLYGONS), []);
 });
