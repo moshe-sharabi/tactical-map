@@ -1,0 +1,142 @@
+body { font-family: sans-serif; background: #121212; color: #e0e0e0; padding: 15px 15px 0 15px; margin: 0; display: flex; flex-direction: column; height: 100dvh; box-sizing: border-box; }
+
+.header-container { display: flex; justify-content: center; align-items: center; margin-bottom: 10px; }
+h1 { text-align: center; color: #60a5fa; margin: 0; font-size: 20px; font-weight: 600; letter-spacing: 0.5px;}
+
+.input-area { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 150px; overflow: hidden; }
+
+textarea {
+    width: 100%; height: 100%; padding: 12px; font-size: 15px; background: #1e1e1e; color: #e5e5e5;
+    border: 1px solid #333; border-radius: 8px; resize: none; box-sizing: border-box; white-space: pre-wrap;
+}
+
+.btn-demo {
+    align-self: flex-start; background: transparent; color: #9ca3af; border: 1px solid #4b5563;
+    font-size: 12px; padding: 4px 10px; border-radius: 4px; cursor: pointer; transition: 0.2s;
+}
+.btn-demo:hover { background: #1f2937; color: #e5e5e5; }
+
+.output-div {
+    width: 100%; height: 100%; padding: 12px; font-size: 15px; background: #1e1e1e; color: #e5e5e5;
+    border: 1px solid #333; border-radius: 8px; box-sizing: border-box; overflow-y: auto; word-wrap: break-word; line-height: 1.5;
+}
+.output-div a { color: #60a5fa; text-decoration: none; font-weight: bold; }
+.output-div a:hover { text-decoration: underline; }
+
+#polygonSummary { text-align: center; color: #34d399; font-size: 14px; font-weight: bold; margin: 5px 0; }
+
+.sticky-bottom { position: sticky; bottom: 0; background: #121212; padding: 10px 0 15px 0; z-index: 1000; transition: background 0.3s; }
+
+/* Fullscreen UI Override */
+.fullscreen-ui {
+    position: fixed !important;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    z-index: 10000 !important;
+    background: rgba(18, 18, 18, 0.9) !important;
+    padding: 10px 15px 15px 15px !important;
+    box-sizing: border-box;
+    border-top: 1px solid #333;
+    backdrop-filter: blur(5px);
+}
+
+/* Button Grid Layout */
+.btn-row { display: flex; gap: 8px; width: 100%; margin-bottom: 8px; flex-wrap: wrap; }
+
+button {
+    padding: 10px; font-size: 14px; border: none; border-radius: 6px;
+    cursor: pointer; font-weight: 600; transition: 0.2s; text-align: center; display: block;
+}
+
+/* Professional Color Palette & Uniform Sizing */
+.btn-convert { background: #1d4ed8; color: white; flex: 1 1 calc(50% - 8px); }
+.btn-paste { background: #047857; color: white; flex: 1 1 calc(50% - 8px); }
+
+.btn-map { background: #0369a1; color: white; flex: 1 1 calc(50% - 8px); }
+.btn-close-map { background: #be123c; color: white; flex: 1 1 calc(50% - 8px); }
+.btn-copy { background: #15803d; color: white; flex: 1 1 calc(50% - 8px); }
+.btn-kml { background: #7e22ce; color: white; flex: 1 1 calc(50% - 8px); }
+.btn-pr { background: #c2410c; color: white; flex: 1 1 calc(50% - 8px); }
+.btn-edit { background: #475569; color: white; flex: 1 1 100%; }
+
+button:active { transform: scale(0.98); opacity: 0.9; }
+
+#status { text-align: center; color: #fbbf24; font-size: 13px; min-height: 18px; margin-top: 2px; }
+
+#credit { text-align: center; font-size: 12px; color: #6b7280; margin-top: 5px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+
+/* Post Conversion Links */
+.post-conversion-links { text-align: center; margin: 5px 0 10px 0; font-size: 12px; }
+.post-conversion-links .separator { color: #4b5563; margin: 0 6px; cursor: default; }
+.post-conversion-links .info-link { color: #9ca3af; cursor: pointer; border-bottom: 1px dashed #9ca3af; transition: 0.2s; }
+.post-conversion-links a { color: #9ca3af; text-decoration: none; border-bottom: 1px dashed #9ca3af; transition: 0.2s; }
+.post-conversion-links .info-link:hover, .post-conversion-links a:hover { color: #e5e5e5; }
+
+/* Map & Fullscreen */
+#map-container { position: relative; margin-bottom: 10px; flex-shrink: 0; border-radius: 8px; overflow: hidden; border: 1px solid #333;}
+#map { width: 100%; height: 230px; z-index: 1; }
+
+.map-fullscreen { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 9999 !important; margin: 0 !important; border-radius: 0 !important; border: none !important; }
+.map-fullscreen #map { height: 100vh !important; }
+
+.map-fs-btn { position: absolute; bottom: 15px; left: 10px; z-index: 10000; background: rgba(0,0,0,0.7); color: white; border: 1px solid #555; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; transition: 0.2s; }
+.map-fs-btn:hover { background: rgba(0,0,0,0.9); }
+
+/* Full-screen button position while in full-screen mode */
+.map-fullscreen .map-fs-btn {
+    /* Top center: the bottom panel has a variable height and used to cover the button */
+    top: 12px;
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+}
+
+.leaflet-control-layers { background: #1e1e1e !important; color: #fff !important; border: 1px solid #444 !important; }
+.leaflet-control-layers-list label { color: #fff !important; }
+
+/* Modal Styles */
+.modal { display: block; position: fixed; z-index: 100000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.6); backdrop-filter: blur(2px); }
+.modal-content { background-color: #1e1e1e; margin: 20% auto; padding: 20px; border: 1px solid #444; width: 85%; max-width: 450px; border-radius: 8px; color: #d1d5db; line-height: 1.6; position: relative; font-size: 14px; }
+.close-modal { color: #6b7280; position: absolute; top: 12px; left: 15px; font-size: 24px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+.close-modal:hover { color: #f3f4f6; }
+.modal-content h3 { color: #60a5fa; margin-top: 0; margin-bottom: 15px; font-size: 16px; }
+.modal-content code { background: #374151; padding: 2px 4px; border-radius: 3px; font-family: monospace; color: #fbbf24; }
+
+/* ---------------------------------------------------------------
+   View state (driven by data-* attributes on <body>, see js/app.js)
+   --------------------------------------------------------------- */
+.modal[hidden] { display: none; }
+#polygonSummary:empty { display: none; }
+
+body[data-view="edit"] #outputText,
+body[data-view="edit"] #outputControls,
+body[data-view="edit"] #postLinks,
+body[data-view="edit"] #polygonSummary,
+body[data-view="edit"] #map-container { display: none; }
+
+body[data-view="result"] #inputText,
+body[data-view="result"] #demoBtn,
+body[data-view="result"] #inputControls { display: none; }
+
+body:not([data-map="open"]) #map-container,
+body[data-map="open"] #showMapBtn,
+body:not([data-map="open"]) #closeMapBtn,
+body[data-has-points="false"] #showMapBtn,
+body[data-has-points="false"] #closeMapBtn { display: none; }
+
+#status[data-kind="error"] { color: #f87171; }
+
+/* Text-style buttons (were <span>s before; buttons are keyboard-accessible) */
+.post-conversion-links .info-link,
+.close-modal {
+    display: inline;
+    background: none;
+    border: none;
+    padding: 0;
+    font-family: inherit;
+    font-weight: normal;
+}
+.post-conversion-links .info-link { font-size: inherit; border-bottom: 1px dashed #9ca3af; border-radius: 0; }
+.close-modal { font-size: 24px; font-weight: bold; }

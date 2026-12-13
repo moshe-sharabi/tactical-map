@@ -1,0 +1,6 @@
+vendor/
+data/
+css/
+package-lock.json
+playwright-report/
+test-results/
