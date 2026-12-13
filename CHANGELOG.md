@@ -3,6 +3,23 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [2.1.0]
+
+### Added
+
+- Map image: mark an area by dragging or by tapping two corners (or use the view or the points), choose the
+  quality with an estimated file size, and download or share a JPEG/PNG with the points, their names and
+  coordinates, an optional UTM or ITM grid, polygons, route, scale bar, north arrow and caption.
+- More maps behind a "more maps" section: Google map and terrain, Bing hybrid and roads, Esri topographic,
+  OpenStreetMap; hiking and mountain-bike trail overlays.
+- A "digital zoom" notice when the map enlarges the deepest real tiles.
+
+### Fixed
+
+- Zooming past a map's deepest tiles showed a blank map (Govmap beyond zoom 15, Esri and Bing placeholders
+  past 18/19). Each map now enlarges its last real tiles, and zoom stops two levels later.
+- A map tile that fails on one server is retried on the provider's other servers.
+
 ## [2.0.0]
 
 A redesign from scratch: new interface, new coordinate engine, and many more formats. Every v1 feature is kept.

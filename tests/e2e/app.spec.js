@@ -226,3 +226,104 @@ test('the menu shows the version and the credit', async ({ page }) => {
   );
   await expect(sheet).toContainText('משה שרעבי');
 });
+
+/* ----------------------------- map layers and image ---------------------------- */
+
+// A 1×1 PNG served for every tile host, with the CORS header real tile servers send.
+const TILE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+const TILE_HOSTS =
+  /google\.com\/vt|virtualearth\.net|arcgisonline\.com|govmap\.gov\.il|opentopomap\.org|openstreetmap\.org|waymarkedtrails\.org/;
+
+async function serveTiles(page) {
+  await page.route(TILE_HOSTS, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      headers: { 'access-control-allow-origin': '*' },
+      body: TILE,
+    }),
+  );
+}
+
+async function openMap(page) {
+  if (isMobile(page)) await page.getByRole('tab', { name: /מפה/ }).click();
+}
+
+test('layers menu: main maps first, the rest behind "more maps"', async ({ page }) => {
+  await openMap(page);
+  await page.locator('[data-map="layers"]').click();
+  const panel = page.locator('#layersPanel');
+  const more = panel.locator('details.layers-more');
+  await expect(more).not.toHaveAttribute('open', '');
+  const visibleBases = panel.locator('input[name="base"]:visible');
+  await expect(visibleBases).toHaveCount(6);
+
+  await more.locator('summary').click();
+  await expect(panel.locator('input[name="base"]:visible')).toHaveCount(12);
+  await panel.getByText('תבליט · Google').click();
+
+  await page.reload();
+  await openMap(page);
+  await page.locator('[data-map="layers"]').click();
+  // The chosen map is remembered, and its section opens by itself.
+  await expect(page.locator('#layersPanel details.layers-more')).toHaveAttribute('open', '');
+  await expect(page.locator('#layersPanel label', { hasText: 'תבליט · Google' }).locator('input')).toBeChecked();
+});
+
+test('zoom stops two levels past the map’s real tiles, with a digital zoom notice', async ({ page }) => {
+  await serveTiles(page);
+  await openMap(page);
+  await page.locator('[data-map="layers"]').click();
+  await page.locator('#layersPanel').getByText('מפת רחובות · Govmap').click();
+  await page.keyboard.press('Escape');
+  const zoomIn = page.locator('[data-map="zoomIn"]');
+  for (let i = 0; i < 12 && !(await zoomIn.isDisabled()); i++) {
+    await zoomIn.click();
+    await page.waitForTimeout(300);
+  }
+  await expect(zoomIn).toBeDisabled();
+  await expect(page.locator('.map-badge')).toBeVisible();
+  await expect(page.locator('.map-badge')).toHaveText('הגדלה דיגיטלית');
+});
+
+test('map image: frame the points, pick quality, download a JPEG', async ({ page }) => {
+  await serveTiles(page);
+  await enter(page, 'כינוס 724021/547439\nתצפית 723400/548100');
+  await openMap(page);
+  await page.locator('[data-map="snapshot"]').click();
+  await page.getByRole('button', { name: 'סביב הנקודות' }).click();
+
+  const sheet = page.locator('#sheet');
+  await expect(sheet.getByRole('heading', { name: 'צילום מפה' })).toBeVisible();
+  const choices = sheet.locator('input[name="quality"]');
+  expect(await choices.count()).toBeGreaterThanOrEqual(2);
+  await expect(sheet.locator('.choice-list small').first()).toContainText('MB');
+  await sheet.locator('select').selectOption('utm');
+
+  const download = page.waitForEvent('download');
+  await sheet.getByRole('button', { name: 'הורד תמונה' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^Map_\d{8}_\d{4}_[A-Z0-9]+\.jpg$/);
+  const bytes = await readFile(await file.path());
+  expect(bytes[0]).toBe(0xff);
+  expect(bytes[1]).toBe(0xd8);
+  await expect(sheet.locator('.snapshot-progress')).toContainText('מוכן');
+});
+
+test('map image: two taps mark the corners', async ({ page }) => {
+  await serveTiles(page);
+  await enter(page, 'כינוס 724021/547439');
+  await openMap(page);
+  await page.locator('[data-map="snapshot"]').click();
+  const box = await page.locator('#map').boundingBox();
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
+  await expect(page.locator('#mapReadout')).toContainText('הקש על הפינה השנייה');
+  await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.7);
+  await expect(page.locator('#sheet').getByRole('heading', { name: 'צילום מפה' })).toBeVisible();
+  // Closing the sheet clears the selection rectangle.
+  await page.locator('#sheet [data-action="closeSheet"]').click();
+  await expect(page.locator('#map path.leaflet-interactive[stroke-dasharray="6 5"]')).toHaveCount(0);
+});
