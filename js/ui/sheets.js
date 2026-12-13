@@ -4,12 +4,35 @@ import { VERSION } from '../version.js';
 import { $, h, icon } from './dom.js';
 import { clearHistory, loadHistory } from './storage.js';
 
-/** @param {string} title @param {...Node} body */
+let onClose = null;
+
+/** Runs the close callback of the sheet being shown, once. */
+function settleClose() {
+  const fn = onClose;
+  onClose = null;
+  fn?.();
+}
+
+/**
+ * Shows the sheet. A sheet that needs cleanup passes it with `whenClosed` right after opening;
+ * it runs when the dialog closes or another sheet replaces it.
+ * @param {string} title @param {...Node} body
+ */
 export function openSheet(title, ...body) {
   const sheet = /** @type {HTMLDialogElement} */ ($('sheet'));
+  settleClose();
+  if (!sheet.dataset.bound) {
+    sheet.dataset.bound = '1';
+    sheet.addEventListener('close', settleClose);
+  }
   $('sheetTitle').textContent = title;
   $('sheetBody').replaceChildren(...body);
   if (!sheet.open) sheet.showModal();
+}
+
+/** @param {() => void} fn */
+export function whenClosed(fn) {
+  onClose = fn;
 }
 
 export function closeSheet() {

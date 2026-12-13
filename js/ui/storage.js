@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   base: 'google',
   bereshitAll: false,
   route: false,
+  overlays: [], // ids from OVERLAY_SOURCES
 });
 
 function read(key, fallback) {

@@ -32,14 +32,28 @@ requests are map tiles and, when a point is expanded, its elevation.
 - **Point details:** every representation with one-tap copy, elevation, distance and bearing from the previous
   point and from your location (degrees or mils), links to Google Maps, Waze, Apple Maps and Govmap,
   rename, and remove.
-- **Map:** Google, satellite, Esri, Bing, Govmap, topographic and road base layers; Bereshit polygons for the
-  points or all of them; drag points to move them; long-press to add one; route line; measure tool;
-  your location; full screen.
+- **Map:** a short list of main maps (Google satellite and hybrid, Bing, Esri, Govmap streets, topographic)
+  with more behind "more maps" (Google map and terrain, Bing hybrid and roads, Esri topographic,
+  OpenStreetMap) and trail overlays; Bereshit polygons for the points or all of them; drag points to move them;
+  long-press to add one; route line; measure tool; your location; full screen. Each map zooms to its deepest
+  real tiles and then at most two levels of digital zoom, so the map never turns blank.
+- **Map image:** mark a rectangle (drag, or tap two corners), or frame the current view or the points, then
+  download or share a JPEG/PNG at a chosen quality, with an estimated file size for each. The image has the
+  points with their names and coordinates, optional UTM or ITM grid, Bereshit polygons, route, scale bar,
+  north arrow, corner coordinates, source and date.
 - **Export** to KML, GPX, GeoJSON, CSV and Evo prescription (`.pr`); **import** the same formats.
 - **Share** the converted message together with a link that reopens the same points (encoded in the URL
   fragment, so no server is involved).
 - Light, dark and red **night** themes; recent sessions in history; installable as an app (PWA) that works
   offline and receives text shared from other apps on Android.
+
+### Map sources
+
+All sources are in `js/core/layers.js`, each with the deepest zoom that has real tiles across Israel. They load
+straight from the providers, which also allow drawing their tiles into the exported image (CORS).
+Govmap's newer basemaps (recent aerial photos, 1:25,000 topographic, historic maps) are not included: their
+server returns an empty tile unless the request comes from govmap.gov.il, which a web page cannot claim.
+Apps such as OruxMaps can, because they set that header themselves. Using them here would need a proxy server.
 
 ### Short links
 
@@ -62,6 +76,9 @@ npm run check                     # lint + format check + unit tests
 npm run format                    # auto-format (Prettier)
 ```
 
+To run the browser tests against a Chromium that is already installed (for example one bundled with another
+Playwright version), set `PW_CHROMIUM_PATH` to its executable.
+
 The site is plain static files and native ES modules, with no build step; GitHub Pages serves `main` as is.
 
 ### Project layout
@@ -75,6 +92,8 @@ js/core/                   DOM-free logic, unit tested
   parse.js                 finds coordinates in text and names them
   links.js                 reads map links
   formats.js               output formats and message conversion
+  layers.js                map sources, tile URLs, zoom limits
+  snapshot.js              map image planning: tiles, quality options, grid
   points.js                applies user edits to detected points
   io.js                    import and export (KML, GPX, GeoJSON, CSV, .pr)
   share.js                 share links
