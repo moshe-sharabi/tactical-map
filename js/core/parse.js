@@ -47,7 +47,8 @@ const MGRS_RE =
 const DMS_PART = String.raw`([NSEW]\s*)?(\d{1,3}(?:\.\d+)?)\s*[°º˚]\s*(?:(\d{1,2}(?:\.\d+)?)\s*['′’]\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:["″”]|''|′′)\s*)?([NSEW])?`;
 const DMS_RE = new RegExp(`${DMS_PART}\\s*[,;/]?\\s*${DMS_PART}`, 'gi');
 const DECIMAL_RE =
-  /(?<![\d.])(-?\d{1,3}\.\d{4,})\s*°?\s*([NS])?\s*(?:[,;/]\s*|\s+)([EW])?\s*(-?\d{1,3}\.\d{4,})\s*°?\s*([EW])?(?![\d.])/gi;
+  // A hyphen after a letter is a Hebrew prefix (ב-31.77), not a minus sign.
+  /(?<![\d.])((?:(?<![\p{L}\d])-)?\d{1,3}\.\d{4,})\s*°?\s*([NS])?\s*(?:[,;/]\s*|\s+)([EW])?\s*(-?\d{1,3}\.\d{4,})\s*°?\s*([EW])?(?![\d.])/giu;
 const GRID_RE = /(?<![\d.])(\d{6,7})(?:\.\d+)?\s*(?:[/\\,]\s*|\s+)(\d{6,7})(?:\.\d+)?(?![\d.])/g;
 
 const MAX_NAME = 40;
@@ -80,7 +81,13 @@ function gridInterpretations(a, b) {
   const itm = (e, n) => ({ kind: 'itm', label: 'ITM', ...fromItm(e, n) });
 
   if (a.length === 6 && b.length === 6) {
-    out.push(utm(A, 3000000 + B), itm(A, B), { ...itm(B, A), swapped: true });
+    // Most likely first: the field form of UTM, then ITM, then either one written northing first.
+    out.push(
+      utm(A, 3000000 + B),
+      itm(A, B),
+      { ...itm(B, A), swapped: true },
+      { ...utm(B, 3000000 + A), swapped: true },
+    );
   } else if (a.length === 6 && b.length === 7 && b[0] === '3') {
     out.push(utm(A, B));
   } else if (a.length === 7 && a[0] === '3' && b.length === 6) {

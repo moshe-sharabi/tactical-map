@@ -59,6 +59,13 @@ describe('UTM grid pairs', () => {
     assert.ok(meters(best(d), best(one('724021/3547439'))) < 0.001);
   });
 
+  test('northing-first short field form is detected', () => {
+    const d = one('547439/724021');
+    assert.equal(best(d).kind, 'utm');
+    assert.equal(best(d).swapped, true);
+    assert.ok(meters(best(d), best(one('724021/547439'))) < 0.001);
+  });
+
   test('does not match inside longer digit runs', () => {
     assert.equal(parseText('1234567/654321').detections.length, 0);
     assert.equal(parseText('724021/5474391').detections.length, 0);
@@ -76,7 +83,7 @@ describe('ITM grid pairs', () => {
     const d = one('724021/547439');
     assert.deepEqual(
       d.interpretations.map((i) => i.kind),
-      ['utm', 'itm', 'itm'],
+      ['utm', 'itm', 'itm', 'utm'],
     );
   });
 
@@ -92,6 +99,17 @@ describe('degrees', () => {
     const d = one('31.7683, 35.2137');
     assert.equal(best(d).kind, 'wgs84');
     assert.equal(best(d).lat, 31.7683);
+  });
+
+  test('a Hebrew prefix hyphen is not a minus sign', () => {
+    const d = one('כינוס ב-31.7683, 35.2137 בשעה 10');
+    assert.equal(best(d).lat, 31.7683);
+    assert.equal(d.raw, '31.7683, 35.2137');
+  });
+
+  test('a real minus sign is kept', () => {
+    const d = one('-33.8688, 151.2093');
+    assert.equal(best(d).lat, -33.8688);
   });
 
   test('decimal degrees in lon,lat order are swapped', () => {
