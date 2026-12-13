@@ -27,6 +27,7 @@
     "@playwright/test": "1.63.0",
     "eslint": "^9.39.5",
     "globals": "^17.15.0",
+    "mgrs": "^2.2.0",
     "prettier": "^3.10.2"
   }
 }
