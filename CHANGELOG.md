@@ -3,6 +3,31 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.0]
+
+### Added
+
+- Navigation chains routes: a route that starts where the current one ends (within 60 m, either end of a
+  two-way route) is next, and navigation moves on to it by itself ("ציר 2 מתוך 3").
+- Choose the heading source by hand while navigating: auto, compass or GPS. The choice is kept.
+- Remove a point straight from its row, and undo it ("בטל" in the message). Deleting a route and clearing the
+  screen can be undone too.
+- Tap a point's or a route's name to rename it in place.
+- Layers: hide the Bereshit polygons of the points, and go back to the default map in one tap.
+
+### Changed
+
+- The navigation panel is about half as tall.
+- A route's actions are an even grid of buttons, each with a small icon; other secondary actions (in the
+  map's boxes) are framed buttons instead of underlined text.
+
+### Fixed
+
+- Zoomed far out, GovMap maps disappeared; they now keep their shallowest tiles, shrunk.
+- Pinching the map while navigating left the line to the target floating away from the position.
+- A map image of a marked area could leave out an overlay (such as names) whose tiles stop at a shallower
+  zoom than the image; the overlay is now enlarged to fit, as on the map.
+
 ## [3.2.0]
 
 ### Added

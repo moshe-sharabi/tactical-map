@@ -3,13 +3,31 @@ import { $ } from './dom.js';
 
 let toastTimer = 0;
 
-/** Brief message above the action bar. */
-export function toast(message) {
+/**
+ * Brief message above the action bar, optionally with one action (such as undo); a message with an
+ * action stays longer, to leave time to reach it.
+ * @param {string} message
+ * @param {{ label: string, run: () => void }} [action]
+ */
+export function toast(message, action) {
   const el = $('toast');
-  el.textContent = message;
+  el.replaceChildren(message);
+  el.classList.toggle('has-action', !!action);
+  if (action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'toast-action';
+    button.textContent = action.label;
+    button.onclick = () => {
+      el.classList.remove('is-visible', 'has-action');
+      clearTimeout(toastTimer);
+      action.run();
+    };
+    el.append(button);
+  }
   el.classList.add('is-visible');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('is-visible'), 2200);
+  toastTimer = setTimeout(() => el.classList.remove('is-visible', 'has-action'), action ? 6000 : 2200);
 }
 
 /** @returns {Promise<boolean>} */

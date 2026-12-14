@@ -7,6 +7,7 @@ import { formatDistance, inverse, toMils } from '../geo/measure.js';
 import {
   BASE_SOURCES,
   OVERLAY_SOURCES,
+  DEFAULT_BASE,
   getBase,
   getOverlay,
   MAX_MAP_ZOOM,
@@ -16,7 +17,7 @@ import {
   tileUrl,
 } from '../core/layers.js';
 
-/** Zoom levels a source with a shallowest tile zoom may be shown below it (its tiles shrunk). */
+/** Zoom levels a source with a stand-in map is still shown below its shallowest tiles (shrunk). */
 const SHRINK_ZOOM = 1;
 import { gridGeo } from '../core/snapshot.js';
 import { h, icon } from './dom.js';
@@ -53,7 +54,10 @@ function sourceLayer(source, extra = {}) {
     maxZoom: maxZoomFor(source),
     maxNativeZoom: source.maxNativeZoom,
     minNativeZoom: source.minNativeZoom,
-    minZoom: source.minNativeZoom ? source.minNativeZoom - SHRINK_ZOOM : (source.minZoom ?? 0),
+    // A source with a stand-in map hands over to it when zoomed out; any other keeps its shallowest
+    // tiles, shrunk (cheap: a source with tiles shallower than zoom 7 is limited to its bounds).
+    minZoom: source.fallback ? source.minNativeZoom - SHRINK_ZOOM : (source.minZoom ?? 0),
+    ...(source.bounds ? { bounds: L.latLngBounds(source.bounds) } : {}),
     attribution: source.attribution,
     opacity: source.opacity ?? 1,
     ...extra,
@@ -134,7 +138,7 @@ export function createMap(options) {
   function updateZoomState() {
     const z = map.getZoom();
     zoomInBtn.disabled = z >= map.getMaxZoom();
-    const shallow = baseSource.minNativeZoom && z < baseSource.minNativeZoom - SHRINK_ZOOM;
+    const shallow = baseSource.fallback && z < baseSource.minNativeZoom - SHRINK_ZOOM;
     digitalBadge.textContent = shallow ? `${baseSource.name}: התקרב כדי לראות` : 'הגדלה דיגיטלית';
     digitalBadge.hidden = !shallow && z <= baseSource.maxNativeZoom;
   }
@@ -340,7 +344,15 @@ export function createMap(options) {
     }
 
     if (opts.polygons) currentPolygons = opts.polygons;
+    drawPointPolygons();
+    drawRoute();
+    if (opts.fit || (!didFit && points.length)) fit();
+  }
+
+  /** The Bereshit polygons the points fall in, unless hidden in the layers panel. */
+  function drawPointPolygons() {
     polygonsLayer.clearLayers();
+    if (settings.bereshit === false) return;
     for (const poly of currentPolygons) {
       L.polygon(
         poly.coordinates.map(([lon, lat]) => [lat, lon]),
@@ -349,8 +361,6 @@ export function createMap(options) {
         .bindTooltip(`בראשית ${poly.name}`, { permanent: false, direction: 'top' })
         .addTo(polygonsLayer);
     }
-    drawRoute();
-    if (opts.fit || (!didFit && points.length)) fit();
   }
 
   function fit() {
@@ -567,7 +577,12 @@ export function createMap(options) {
       ),
     );
     layersPanel.replaceChildren(
-      h('div.label', { text: 'מפת בסיס' }),
+      h(
+        'div.layers-head',
+        null,
+        h('div.label', { text: 'מפת בסיס' }),
+        h('button.btn-text', { type: 'button', text: 'חזרה לברירת המחדל', onclick: resetLayers }),
+      ),
       ...main.map(radio),
       h(
         'details.layers-more',
@@ -580,10 +595,34 @@ export function createMap(options) {
       gridChoice,
       h('hr'),
       h('div.label', { text: 'שכבות' }),
+      check('פוליגוני בראשית של הנקודות', settings.bereshit !== false, (on) => {
+        options.onSettings({ bereshit: on });
+        drawPointPolygons();
+      }),
       setting('כל פוליגוני בראשית', 'bereshitAll', setAllPolygons),
       setting('קו בין הנקודות לפי הסדר', 'route', () => drawRoute()),
       ...OVERLAY_SOURCES.map(overlay),
     );
+  }
+
+  /** Back to the default map: base map, no overlays, no grid, the points' Bereshit polygons only. */
+  function resetLayers() {
+    const defaults = {
+      base: DEFAULT_BASE,
+      overlays: [],
+      grid: 'none',
+      bereshit: true,
+      bereshitAll: false,
+      route: false,
+    };
+    for (const id of [...overlayLayers.keys()]) setOverlay(id, false);
+    options.onSettings(defaults);
+    setBase(DEFAULT_BASE);
+    setGrid('none');
+    setAllPolygons(false);
+    drawPointPolygons();
+    drawRoute();
+    renderLayersPanel();
   }
 
   function toggleLayers(force) {
@@ -895,7 +934,7 @@ export function createMap(options) {
       return {
         source: baseSource,
         overlays: [...overlayLayers.keys()].map(getOverlay).filter(Boolean),
-        polygons: settings.bereshitAll ? options.allPolygons : currentPolygons,
+        polygons: settings.bereshitAll ? options.allPolygons : settings.bereshit === false ? [] : currentPolygons,
         route: !!settings.route,
         grid: settings.grid === 'utm' || settings.grid === 'itm' ? settings.grid : 'none',
       };

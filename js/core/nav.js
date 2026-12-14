@@ -79,8 +79,19 @@ export function createHeadingTracker() {
   let courseAt = -Infinity;
   let speed = 0;
   let speedAt = -Infinity;
+  /** @type {'auto'|'compass'|'gps'} */
+  let mode = 'auto';
 
   return {
+    /**
+     * 'auto' picks per the rules above; 'compass' and 'gps' use only that source (the user's call, e.g. a
+     * compass they know is fine near a car, or one they know is off).
+     * @param {'auto'|'compass'|'gps'} next
+     */
+    setMode(next) {
+      mode = next === 'compass' || next === 'gps' ? next : 'auto';
+    },
+
     /** @param {'ok'|'unsupported'|'denied'|'needs-permission'} access */
     setCompassAccess(access) {
       compassAccess = access;
@@ -145,7 +156,7 @@ export function createHeadingTracker() {
      *   heading: number|null,
      *   source: 'compass'|'gps'|'none',
      *   compass: 'ok'|'none'|'unsupported'|'denied'|'needs-permission'|'suspect'|'inaccurate',
-     *   moving: boolean, speed: number, stale: boolean }}
+     *   moving: boolean, speed: number, stale: boolean, mode: 'auto'|'compass'|'gps' }}
      */
     current(t) {
       const fresh = compass != null && t - compassAt < COMPASS_FRESH_MS;
@@ -164,10 +175,14 @@ export function createHeadingTracker() {
         moving,
         speed: moving ? speed : 0,
         stale,
+        mode,
       });
+      const recentCourse = course != null && t - courseAt < COURSE_KEEP_MS;
+      if (mode === 'compass') return fresh ? result(compass, 'compass') : result(null, 'none');
+      if (mode === 'gps') return recentCourse ? result(course, 'gps', !courseFresh) : result(null, 'none');
       if (moving && courseFresh && status !== 'ok') return result(course, 'gps');
       if (fresh) return result(compass, 'compass');
-      if (course != null && t - courseAt < COURSE_KEEP_MS) return result(course, 'gps', !courseFresh);
+      if (recentCourse) return result(course, 'gps', !courseFresh);
       return result(null, 'none');
     },
   };
@@ -331,6 +346,36 @@ export function orientRoute(route, pos) {
   const first = distanceTo(pos, route.coords[0]);
   const last = distanceTo(pos, route.coords[route.coords.length - 1]);
   return last < first ? route.coords.slice().reverse() : route.coords;
+}
+
+/** How far apart a route's end and the next one's start may be and still count as its continuation (m). */
+export const CHAIN_GAP_M = 60;
+
+/**
+ * The routes to walk one after another: the first, then each route that starts where the previous one
+ * ends (a two-way route may be walked from either end), nearest first, each route once.
+ * @param {{ id: string, coords: Array<[number, number]>, directed?: boolean }} first
+ * @param {Array<{ id: string, coords: Array<[number, number]>, directed?: boolean }>} routes
+ * @param {{ lat: number, lon: number }|null} pos  where the user is (which end of the first to start from)
+ * @returns {Array<{ route: object, coords: Array<[number, number]> }>}
+ */
+export function chainRoutes(first, routes, pos, gap = CHAIN_GAP_M) {
+  const chain = [{ route: first, coords: orientRoute(first, pos) }];
+  const used = new Set([first.id]);
+  for (;;) {
+    const last = chain[chain.length - 1].coords;
+    const end = { lat: last[last.length - 1][0], lon: last[last.length - 1][1] };
+    let best = null;
+    for (const r of routes) {
+      if (used.has(r.id) || r.coords.length < 2) continue;
+      const ends = [[distanceTo(end, r.coords[0]), r.coords]];
+      if (!r.directed) ends.push([distanceTo(end, r.coords[r.coords.length - 1]), r.coords.slice().reverse()]);
+      for (const [d, coords] of ends) if (d <= gap && (!best || d < best.d)) best = { d, route: r, coords };
+    }
+    if (!best) return chain;
+    used.add(best.route.id);
+    chain.push({ route: best.route, coords: best.coords });
+  }
 }
 
 /**

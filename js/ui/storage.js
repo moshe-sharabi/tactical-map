@@ -9,10 +9,12 @@ export const DEFAULT_SETTINGS = Object.freeze({
   mode: 'replace', // replace | append
   angle: 'deg', // deg | mils
   base: 'google',
+  bereshit: true, // the Bereshit polygons the points fall in
   bereshitAll: false,
   route: false,
   overlays: [], // ids from OVERLAY_SOURCES
   grid: 'none', // none | utm | itm: coordinate grid on the map
+  navHeading: 'auto', // auto | compass | gps: where navigation takes the heading from
 });
 
 function read(key, fallback) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DECLINATION,
   angleDiff,
+  chainRoutes,
   arrivalRadius,
   createHeadingTracker,
   createRouteFollower,
@@ -210,4 +211,42 @@ test('track recorder keeps real movement only', () => {
   near(t.length, 20, 0.2);
   const resumed = createTrackRecorder(t.coords);
   near(resumed.length, 20, 0.2);
+});
+
+test('heading: the user can pin the source to the compass or to the GPS', () => {
+  const h = createHeadingTracker();
+  h.setMode('compass');
+  // A compass far off while walking: kept anyway, as asked (still flagged).
+  let now = walk(h, { seconds: 12, compass: 90 });
+  assert.equal(now.source, 'compass');
+  assert.equal(now.compass, 'suspect');
+  assert.equal(now.mode, 'compass');
+  h.setMode('gps');
+  now = h.current(11002);
+  assert.equal(now.source, 'gps');
+  near(now.heading, 0, 1);
+  // GPS only, standing with a good compass: no heading rather than the compass.
+  const g = createHeadingTracker();
+  g.setMode('gps');
+  g.compass(0, 0);
+  assert.equal(g.current(10).source, 'none');
+  g.setMode('nonsense');
+  assert.equal(g.current(10).mode, 'auto');
+});
+
+test('routes that continue one another are chained, nearest first, each once', () => {
+  const r = (id, pts, directed) => ({ id, coords: pts.map((p) => [p.lat, p.lon]), directed });
+  const first = r('a', [at(0), at(500)]);
+  const next = r('b', [at(520), at(900)], true); // starts 20 m on
+  const back = r('c', [at(1500), at(905)]); // two-way, its end meets b's end
+  const far = r('d', [at(2000), at(2500)]);
+  const wrongWay = r('e', [at(3000), at(500, 10)], true); // directed, ends where a ends
+  const chain = chainRoutes(first, [first, next, back, far, wrongWay], at(-5));
+  assert.deepEqual(
+    chain.map((c) => c.route.id),
+    ['a', 'b', 'c'],
+  );
+  assert.equal(chain[2].coords[0][0], back.coords[1][0], 'c walked from its far end');
+  // Starting from the far end of a two-way route walks it backwards.
+  assert.equal(chainRoutes(first, [first], at(510))[0].coords[0], first.coords[1]);
 });

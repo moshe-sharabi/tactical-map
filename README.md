@@ -56,7 +56,8 @@ requests are map tiles and, when a point is expanded, its elevation.
 - **Navigation** to a point or along a route: distance, an arrow to the target, bearing, time and speed; the
   next vertex and an off-route alarm along a route. The heading is the compass (true north), and the GPS course
   while moving when the compass is missing, not permitted or wrong; the panel shows which one is used. Record the
-  way walked as a route. The screen stays on. Works while the page is open in front (browsers stop location in
+  way walked as a route. Routes that continue one another are navigated in a row, and the heading source can
+  also be chosen by hand. The screen stays on. Works while the page is open in front (browsers stop location in
   the background).
 - **Map image:** mark a rectangle (drag, or tap two corners), or frame the current view or the points, then
   download or share a JPEG/PNG at a chosen quality, with an estimated file size for each. The image has the
