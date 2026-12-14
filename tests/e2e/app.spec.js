@@ -812,13 +812,11 @@ test('share: as a KML file that loads back with its routes', async ({ page }) =>
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await page
-    .locator('#fileInput')
-    .setInputFiles({
-      name: 'מרשם בוקר.kml',
-      mimeType: 'application/vnd.google-earth.kml+xml',
-      buffer: Buffer.from(kml),
-    });
+  await page.locator('#fileInput').setInputFiles({
+    name: 'מרשם בוקר.kml',
+    mimeType: 'application/vnd.google-earth.kml+xml',
+    buffer: Buffer.from(kml),
+  });
   await showList(page);
   await expect(page.locator('li.route .route-name')).toHaveText('דרך');
   await expect(page.locator('li.route .route-swatch')).toHaveAttribute('style', /#dc2626/);

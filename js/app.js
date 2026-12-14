@@ -863,8 +863,9 @@ async function shareSelection(choice) {
   }
 
   const exporter = EXPORTERS[choice.as];
-  const base = choice.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || exportName(points);
-  const filename = `${base}.${exporter.extension}`;
+  // The chosen name goes inside the file; the file name stays ASCII (Map_date_time_code), which every
+  // phone, controller and file system accepts.
+  const filename = `${exportName(points.length ? points : routes.flatMap((r) => r.coords.map(([lat, lon]) => ({ lat, lon }))))}.${exporter.extension}`;
   const content = exporter.build(points, choice.title, routes);
   closeSheet();
   // Phones share only some file types: try the file's own type, then plain text, then download it.
