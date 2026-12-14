@@ -1,6 +1,6 @@
 /**
  * Builds the working point list from parsed text plus the user's edits:
- * chosen interpretation, rename, drag on the map, delete, and points added from the map or files.
+ * chosen interpretation, rename, drag on the map, delete, order, and points added from the map or files.
  */
 import { findContainingPolygons } from './geometry.js';
 
@@ -13,6 +13,8 @@ import { findContainingPolygons } from './geometry.js';
  * @property {Record<string, {name?: string, lat?: number, lon?: number}>} overrides
  * @property {string[]} hidden                   deleted detection keys
  * @property {ExtraPoint[]} extra                points not from the text
+ * @property {string[]} [order]                  point keys in the order the user set; points not in it
+ *   (new ones) follow in their natural order: text first, then added points
  *
  * @typedef {object} ExtraPoint
  * @property {string} key
@@ -40,7 +42,7 @@ import { findContainingPolygons } from './geometry.js';
  * @property {string[]} polygons    containing Bereshit polygons
  */
 
-export const emptyEdits = () => ({ choices: {}, overrides: {}, hidden: [], extra: [] });
+export const emptyEdits = () => ({ choices: {}, overrides: {}, hidden: [], extra: [], order: [] });
 
 const ORIGIN_LABEL = { map: 'נוסף במפה', file: 'מקובץ', link: 'מקישור משותף' };
 
@@ -101,6 +103,14 @@ export function buildPoints(detections, edits, polygons = []) {
     });
   }
 
+  const rank = new Map((edits.order || []).map((k, i) => [k, i]));
+  if (rank.size) {
+    // Stable: ordered points first by their rank, then the rest as they came.
+    const natural = new Map(points.map((p, i) => [p.key, i]));
+    const key = (p) => (rank.has(p.key) ? rank.get(p.key) : rank.size + natural.get(p.key));
+    points.sort((a, b) => key(a) - key(b));
+  }
+
   points.forEach((p, i) => {
     p.index = i + 1;
     p.polygons = findContainingPolygons([p], polygons);
@@ -117,6 +127,7 @@ export function pruneEdits(edits, detections) {
     overrides: keep(edits.overrides),
     hidden: edits.hidden.filter((k) => keys.has(k)),
     extra: edits.extra,
+    order: (edits.order || []).filter((k) => keys.has(k)),
   };
 }
 
@@ -125,4 +136,17 @@ let counter = 0;
 export function newExtraKey(origin) {
   counter += 1;
   return `${origin}:${Date.now().toString(36)}${counter}`;
+}
+
+/**
+ * The key order after moving the point at `from` to `to` (0-based positions in the current list).
+ * @param {string[]} keys  the current order
+ * @returns {string[]}
+ */
+export function moveKey(keys, from, to) {
+  const out = keys.slice();
+  if (from < 0 || from >= out.length) return out;
+  const [k] = out.splice(from, 1);
+  out.splice(Math.max(0, Math.min(to, out.length)), 0, k);
+  return out;
 }

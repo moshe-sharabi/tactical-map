@@ -12,14 +12,16 @@ import {
 } from './core/formats.js';
 import { EXPORTERS, exportName, importFile, importRoutes } from './core/io.js';
 import { parseText } from './core/parse.js';
-import { buildPoints, emptyEdits, newExtraKey, pruneEdits } from './core/points.js';
+import { buildPoints, emptyEdits, moveKey, newExtraKey, pruneEdits } from './core/points.js';
 import { decodeShareHash, encodeShareHash } from './core/share.js';
 import { resolveShortLink } from './core/worker.js';
 import { newRouteId, routeLegs, routeLength, sanitizeRoutes } from './core/route.js';
 import { formatDistance, inverse, toMils } from './geo/measure.js';
 import { $, coord, h, icon } from './ui/dom.js';
 import { copyText, download, toast } from './ui/feedback.js';
+import { createDrawer } from './ui/drawer.js';
 import { createMap } from './ui/map.js';
+import { makeSortable } from './ui/reorder.js';
 import { openSnapshotSheet } from './ui/snapshot-sheet.js';
 import {
   closeSheet,
@@ -42,7 +44,6 @@ const state = {
   edits: emptyEdits(),
   /** @type {import('./core/points.js').WorkingPoint[]} */
   points: [],
-  tab: 'points',
   expanded: /** @type {string|null} */ (null),
   selected: /** @type {string|null} */ (null),
   me: /** @type {{lat: number, lon: number}|null} */ (null),
@@ -54,7 +55,10 @@ const state = {
 };
 
 const input = /** @type {HTMLTextAreaElement} */ ($('input'));
+const composer = /** @type {HTMLDialogElement} */ ($('composer'));
 let map = null;
+/** @type {ReturnType<typeof createDrawer>|null} */
+let drawer = null;
 
 /* ================================== theme ================================= */
 
@@ -72,8 +76,10 @@ function applyTheme() {
   const theme = resolvedTheme();
   document.documentElement.dataset.theme = theme;
   const btn = $('themeBtn');
-  btn.replaceChildren(icon(THEME_ICONS[theme]));
-  btn.title = `ערכת תצוגה: ${THEME_NAMES[theme]}`;
+  if (btn) {
+    btn.replaceChildren(icon(THEME_ICONS[theme]));
+    btn.title = `ערכת תצוגה: ${THEME_NAMES[theme]}`;
+  }
   document
     .querySelector('meta[name="theme-color"]')
     .setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--surface').trim());
@@ -90,6 +96,7 @@ function updateSettings(changes) {
   if ('format' in changes) {
     renderFormats();
     renderPoints();
+    map?.refreshFormat();
   }
   if ('angle' in changes) {
     renderPoints();
@@ -188,6 +195,7 @@ function addExtra(points, origin) {
 /* ================================= render ================================= */
 
 function render({ fit = false } = {}) {
+  renderCompose();
   renderStatus();
   renderPoints();
   renderMessage();
@@ -215,9 +223,17 @@ function renderStatus() {
       : state.parsed.unresolved.length
         ? 'קישור מקוצר'
         : 'לא זוהו נ.צ.';
+  } else {
+    status.textContent = 'הדבק הודעה או נעץ נקודה במפה';
   }
   $('clearBtn').hidden = !state.text && !state.edits.extra.length && !state.routes.length;
-  $('pointsCount').textContent = n ? String(n) : '';
+}
+
+/** The search bar shows the start of the message, or what to do. */
+function renderCompose() {
+  const first = state.text.trim().split('\n')[0];
+  $('composeText').textContent = first || 'הדבק נ.צ., הודעה או קישור';
+  $('composeBtn').classList.toggle('has-text', !!first);
 }
 
 function renderFormats() {
@@ -233,18 +249,6 @@ function renderFormats() {
       }),
     ),
   );
-}
-
-function renderTabs() {
-  $('app').dataset.tab = state.tab;
-  for (const b of document.querySelectorAll('.tabs [data-tab]'))
-    b.setAttribute('aria-selected', String(b.dataset.tab === state.tab));
-  // The map can't measure itself while hidden: resize and frame the points once visible.
-  if (state.tab === 'map')
-    requestAnimationFrame(() => {
-      map?.invalidate();
-      map?.fit();
-    });
 }
 
 function renderActions() {
@@ -452,13 +456,26 @@ function pointDetails(p) {
         'button.btn',
         {
           type: 'button',
-          onclick: () => {
-            if (state.tab !== 'map' && matchMedia('(max-width: 959.98px)').matches) setTab('map');
-            map?.focus(p.key);
-          },
+          onclick: () => showOnMap(() => map?.focus(p.key)),
         },
         icon('map', 'icon-sm'),
         'הצג במפה',
+      ),
+      h(
+        'button.btn',
+        { type: 'button', disabled: p.index === 1, onclick: () => movePoint(p.index - 1, p.index - 2) },
+        icon('arrow-up', 'icon-sm'),
+        'הזז למעלה',
+      ),
+      h(
+        'button.btn',
+        {
+          type: 'button',
+          disabled: p.index === state.points.length,
+          onclick: () => movePoint(p.index - 1, p.index),
+        },
+        icon('arrow-down', 'icon-sm'),
+        'הזז למטה',
       ),
       h(
         'button.btn.btn-danger',
@@ -514,6 +531,16 @@ function renderPoints() {
           onclick: () => toggleExpanded(p.key),
           onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggleExpanded(p.key)),
         },
+        h(
+          'button.btn.btn-quiet.btn-icon.point-handle',
+          {
+            type: 'button',
+            'aria-label': 'גרור לשינוי סדר',
+            title: 'גרור לשינוי סדר',
+            onclick: (e) => e.stopPropagation(),
+          },
+          icon('grip-vertical'),
+        ),
         h('span.pin-badge', { 'aria-hidden': 'true', text: String(p.index) }),
         h('div.point-main', null, h('div.point-name', { text: p.name }), coord(value, 'point-coord'), metaLine(p)),
         h(
@@ -539,6 +566,12 @@ function renderPoints() {
 /* ---------------------------------- routes --------------------------------- */
 
 const isNarrow = () => matchMedia('(max-width: 959.98px)').matches;
+
+/** On a phone the drawer drops to its summary line so the map shows, then `then` runs. */
+function showOnMap(then) {
+  if (isNarrow()) drawer?.setSnap('peek');
+  requestAnimationFrame(then);
+}
 
 function routeItem(r) {
   const legs = routeLegs(r.coords);
@@ -587,10 +620,7 @@ function routeItem(r) {
     h(
       'div.route-actions',
       null,
-      action('במפה', () => {
-        if (isNarrow()) setTab('map');
-        requestAnimationFrame(() => map?.focusRoute(r.id));
-      }),
+      action('במפה', () => showOnMap(() => map?.focusRoute(r.id))),
       action(open ? 'הסתר מקטעים' : 'מקטעים', () => {
         state.openRoute = open ? null : r.id;
         renderPoints();
@@ -600,10 +630,7 @@ function routeItem(r) {
         renderPoints();
         /** @type {HTMLInputElement|null} */ (document.querySelector('.route-name-input'))?.select();
       }),
-      action('המשך ציור', () => {
-        if (isNarrow()) setTab('map');
-        map?.drawRoute(r.id);
-      }),
+      action('המשך ציור', () => showOnMap(() => map?.drawRoute(r.id))),
       action('מחק', () => {
         setRoutes(state.routes.filter((x) => x.id !== r.id));
         toast(`"${r.name}" נמחק`);
@@ -691,10 +718,13 @@ function renderMessage() {
 
 /* ================================= actions ================================ */
 
-function setTab(tab) {
-  state.tab = tab;
-  renderTabs();
-  if (tab !== 'map') map?.hideReadout();
+function openComposer() {
+  if (!composer.open) composer.showModal();
+  input.focus();
+}
+
+function closeComposer() {
+  if (composer.open) composer.close();
 }
 
 async function paste() {
@@ -706,8 +736,10 @@ async function paste() {
     }
     setText(text);
     if (!state.points.length && !state.parsed.unresolved.length) toast('לא זוהו נ.צ. בטקסט שהודבק');
+    else if (state.points.length)
+      toast(state.points.length === 1 ? 'נמצאה נקודה אחת' : `נמצאו ${state.points.length} נקודות`);
   } catch {
-    input.focus();
+    openComposer();
     toast('אין גישה ללוח. לחיצה ארוכה בתיבה ואז "הדבק".');
   }
 }
@@ -780,7 +812,10 @@ const ACTIONS = {
   copyMessage,
   share,
   export: () => openExportSheet({ count: state.points.length, routes: state.routes.length, onExport: exportFile }),
-  history: () => openHistorySheet({ onRestore: (text) => (closeSheet(), setText(text)) }),
+  history: () => {
+    closeComposer();
+    openHistorySheet({ onRestore: (text) => (closeSheet(), setText(text)) });
+  },
   theme: () => {
     const next = THEME_ORDER[(THEME_ORDER.indexOf(resolvedTheme()) + 1) % THEME_ORDER.length];
     updateSettings({ theme: next });
@@ -791,9 +826,12 @@ const ACTIONS = {
       settings,
       onSettings: updateSettings,
       onImport: () => $('fileInput').click(),
+      onHistory: () => ACTIONS.history(),
       onHelp: openHelpSheet,
     }),
   closeSheet,
+  compose: openComposer,
+  closeComposer,
 };
 
 /* ================================== init ================================== */
@@ -810,24 +848,14 @@ function initMap() {
     onSettings: (c) => updateSettings(c),
     onSelect: (key) => {
       state.selected = key;
-      const p = state.points.find((x) => x.key === key);
-      if (state.tab === 'map' && p) {
-        map.showPoint(p, getFormat(settings.format).format(p), () => {
-          state.expanded = key;
-          setTab('points');
-          renderPoints();
-          document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'center' });
-        });
-        renderMap(false);
-        return;
-      }
       state.expanded = key;
       renderPoints();
       renderMap(false);
-      document
-        .querySelector(`[data-key="${CSS.escape(key)}"]`)
-        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      drawer?.open();
+      document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'start' });
     },
+    describe: (p) => getFormat(settings.format).format(p),
+    onCopy: async (value) => toast((await copyText(value)) ? `הועתק: ${value}` : 'ההעתקה נכשלה'),
     onMove: (key, lat, lon) => {
       edit((ed) => (ed.overrides[key] = { ...ed.overrides[key], lat, lon }));
       toast('המיקום עודכן');
@@ -850,10 +878,9 @@ function initMap() {
     onAdd: (lat, lon) => {
       const [added] = addExtra([{ name: `נקודה ${state.points.length + 1}`, lat, lon }], 'map');
       state.selected = added.key;
-      state.expanded = added.key;
       renderPoints();
       renderMap(false);
-      toast('נקודה נוספה');
+      toast(`"${state.points.find((p) => p.key === added.key)?.name || 'נקודה'}" נוספה`);
     },
     onLocate: (me) => {
       state.me = me;
@@ -866,6 +893,50 @@ function initMap() {
     },
     notify: toast,
   });
+}
+
+function initDrawer() {
+  const app = $('app');
+  drawer = createDrawer({
+    app,
+    drawer: $('drawer'),
+    head: $('drawerHead'),
+    grip: $('drawerGrip'),
+    topBar: document.querySelector('.searchbar'),
+    onChange: (_snap, height) => {
+      // The part of the map the search bar and the drawer leave uncovered: points are framed in it,
+      // and the pin crosshair sits in its middle.
+      const bar = document.querySelector('.searchbar').getBoundingClientRect();
+      const box = $('drawer').getBoundingClientRect();
+      const tools = document.querySelector('.map-tools').getBoundingClientRect();
+      const insets = isNarrow()
+        ? { top: bar.bottom, right: 0, bottom: Math.min(height, app.clientHeight * 0.6), left: 0 }
+        : { top: 0, right: app.clientWidth - box.left, bottom: 0, left: 0 };
+      // Keep clear of the tool column too, on whichever side it stands.
+      if (tools.width) {
+        if (tools.left < app.clientWidth / 2) insets.left = Math.max(insets.left, tools.right);
+        else insets.right = Math.max(insets.right, app.clientWidth - tools.left);
+      }
+      for (const [k, v] of Object.entries(insets)) app.style.setProperty(`--inset-${k}`, `${Math.round(v)}px`);
+      map?.setInsets(insets);
+    },
+  });
+  drawer.setSnap(isNarrow() ? 'peek' : 'half');
+}
+
+/** Moves a point in the list (positions are 0-based). */
+function movePoint(from, to) {
+  if (from === to) return;
+  const moved = state.points[from];
+  edit(
+    (ed) =>
+      (ed.order = moveKey(
+        state.points.map((p) => p.key),
+        from,
+        to,
+      )),
+  );
+  toast(`"${moved.name}" עברה למקום ${to + 1}`);
 }
 
 function readIncoming() {
@@ -889,14 +960,14 @@ function openShared({ points, routes }) {
   setRoutes(routes);
   if (points.length) addExtra(points, 'link');
   else map?.fit();
-  setTab(isNarrow() ? 'map' : 'points');
+  drawer?.setSnap('peek');
 }
 
 function init() {
   applyTheme();
   renderFormats();
-  renderTabs();
   initMap();
+  initDrawer();
 
   const incoming = readIncoming();
   const session = loadSession();
@@ -918,12 +989,17 @@ function init() {
   document.addEventListener('click', (e) => {
     const target = e.target.closest('[data-action]');
     if (target && ACTIONS[target.dataset.action]) ACTIONS[target.dataset.action]();
-    const tab = e.target.closest('.tabs [data-tab]');
-    if (tab) setTab(tab.dataset.tab);
   });
 
   const sheet = $('sheet');
   sheet.addEventListener('click', (e) => e.target === sheet && closeSheet());
+  composer.addEventListener('click', (e) => e.target === composer && closeComposer());
+
+  makeSortable($('pointsView'), {
+    handle: '.point-handle',
+    scroller: $('drawerBody'),
+    onMove: (from, to) => movePoint(from, to),
+  });
 
   const fileInput = /** @type {HTMLInputElement} */ ($('fileInput'));
   fileInput.addEventListener('change', () => {

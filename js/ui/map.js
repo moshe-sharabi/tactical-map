@@ -76,6 +76,7 @@ function bearingText(deg, unit) {
  * @param {(message: string) => void} options.notify
  * @param {Array<{name: string, color?: string, coordinates: Array<[number, number]>}>} options.allPolygons
  * @param {(routes: import('../core/route.js').Route[]) => void} options.onRoutes  a route was drawn, changed or deleted
+ * @param {(p: {lat: number, lon: number}) => string} options.describe  a coordinate in the chosen format
  */
 export function createMap(options) {
   const { area, settings } = options;
@@ -91,6 +92,25 @@ export function createMap(options) {
     minZoom: 3,
   }).setView(ISRAEL_CENTER, 8);
   map.attributionControl.setPrefix(false);
+  // The drawer sits at the right (RTL start) on wide screens; credits go to the other side.
+  map.attributionControl.setPosition('bottomleft');
+
+  /** Parts of the map covered by the search bar and the drawer, in pixels. */
+  let insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  /** The middle of the part of the map that is not covered. */
+  const visibleCenterPoint = () => {
+    const size = map.getSize();
+    return L.point(
+      insets.left + (size.x - insets.left - insets.right) / 2,
+      insets.top + (size.y - insets.top - insets.bottom) / 2,
+    );
+  };
+  /** Moves the map so that latlng lands in the middle of the uncovered part. */
+  function centerOn(latlng, zoom, opts = {}) {
+    const offset = visibleCenterPoint().subtract(map.getSize().divideBy(2));
+    const center = map.unproject(map.project(latlng, zoom).subtract(offset), zoom);
+    map.setView(center, zoom, opts);
+  }
 
   // Zoom limits: the + button turns off at the deepest zoom, and a badge says when tiles are enlarged.
   const zoomInBtn = area.querySelector('[data-map="zoomIn"]');
@@ -170,6 +190,7 @@ export function createMap(options) {
     beforeStart: () => {
       if (measuring) setMeasuring(false);
       if (selecting) setSelecting(false);
+      if (pinning) setPinning(false);
       toggleLayers(false);
     },
     onChange: (routes) => options.onRoutes(routes),
@@ -282,15 +303,20 @@ export function createMap(options) {
     latlngs.push(...routeTool.bounds());
     if (!latlngs.length) return;
     didFit = true;
-    if (latlngs.length === 1) map.setView(latlngs[0], Math.max(map.getZoom(), 15));
-    else map.fitBounds(L.latLngBounds(latlngs), { padding: [48, 48], maxZoom: 16 });
+    if (latlngs.length === 1) centerOn(L.latLng(latlngs[0]), Math.max(map.getZoom(), 15));
+    else
+      map.fitBounds(L.latLngBounds(latlngs), {
+        paddingTopLeft: [insets.left + 40, insets.top + 40],
+        paddingBottomRight: [insets.right + 40, insets.bottom + 40],
+        maxZoom: 16,
+      });
   }
 
   function focus(key) {
     const p = points.find((x) => x.key === key);
     if (!p) return;
     update(points, { selectedKey: key });
-    map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14), { animate: true });
+    centerOn(L.latLng(p.lat, p.lon), Math.max(map.getZoom(), 14), { animate: true });
   }
 
   /* ------------------------------- measuring ---------------------------- */
@@ -341,6 +367,7 @@ export function createMap(options) {
 
   function setMeasuring(on) {
     if (on) routeTool.stop();
+    if (on && pinning) setPinning(false);
     measuring = on;
     measurePts = [];
     area.querySelector('[data-map="measure"]').setAttribute('aria-pressed', String(on));
@@ -501,6 +528,7 @@ export function createMap(options) {
   function setSelecting(on) {
     if (on && measuring) setMeasuring(false);
     if (on) routeTool.stop();
+    if (on && pinning) setPinning(false);
     selecting = on;
     drag = null;
     corner = null;
@@ -611,16 +639,89 @@ export function createMap(options) {
   mapEl.addEventListener('pointerup', endPointer);
   mapEl.addEventListener('pointercancel', endPointer);
 
-  /* ------------------------------- fullscreen --------------------------- */
-  function toggleFullscreen() {
-    const on = !area.classList.contains('is-fullscreen');
-    area.classList.toggle('is-fullscreen', on);
-    const btn = area.querySelector('[data-map="fullscreen"]');
-    btn.setAttribute('aria-pressed', String(on));
-    btn.replaceChildren(icon(on ? 'minimize-2' : 'maximize-2'));
-    btn.setAttribute('aria-label', on ? 'צא ממסך מלא' : 'מסך מלא');
-    setTimeout(() => map.invalidateSize(), 50);
+  /* --------------------------------- pin -------------------------------- */
+  // Move the map under a fixed crosshair and pin the point there: steadier than a long press,
+  // and the crosshair's coordinate shows live, so it also reads coordinates off the map.
+  let pinning = false;
+  let pinned = 0;
+  const pinCross = area.querySelector('#pinCross');
+
+  function visibleCenter() {
+    return map.containerPointToLatLng(visibleCenterPoint());
   }
+
+  function renderPin() {
+    if (!pinning) return;
+    const c = visibleCenter();
+    const value = options.describe({ lat: c.lat, lon: c.lng });
+    showReadout(
+      h(
+        'div.pin-readout',
+        null,
+        h('div', {
+          text: pinned
+            ? `נעצת ${pinned === 1 ? 'נקודה אחת' : `${pinned} נקודות`}. הזז את המפה לנקודה הבאה`
+            : 'הזז את המפה כך שהכוונת על המקום',
+        }),
+        h('div.coord', { dir: 'ltr', text: value }),
+        h(
+          'div.readout-actions',
+          null,
+          h('button.btn.btn-primary', {
+            type: 'button',
+            text: 'נעץ כאן',
+            onclick: () => {
+              const at = visibleCenter();
+              pinned++;
+              options.onAdd(at.lat, at.lng);
+              renderPin();
+            },
+          }),
+          h('button.btn-text', {
+            type: 'button',
+            text: 'העתק',
+            onclick: () => options.onCopy?.(value),
+          }),
+          h('button.btn-text', { type: 'button', text: 'סיום', onclick: () => setPinning(false) }),
+        ),
+      ),
+    );
+  }
+
+  function setPinning(on) {
+    if (on) {
+      routeTool.stop();
+      if (measuring) setMeasuring(false);
+      if (selecting) setSelecting(false);
+      toggleLayers(false);
+    }
+    pinning = on;
+    pinned = 0;
+    pinCross.hidden = !on;
+    area.querySelector('[data-map="pin"]').setAttribute('aria-pressed', String(on));
+    if (on) renderPin();
+    else showReadout(null);
+  }
+  map.on('move', renderPin);
+
+  /* ------------------------------- fullscreen --------------------------- */
+  // The browser's own full screen (hides the address bar on phones). Where it isn't offered (iPhone
+  // Safari) the button stays hidden.
+  const fullscreenBtn = area.querySelector('[data-map="fullscreen"]');
+  if (document.fullscreenEnabled) area.querySelector('#fullscreenGroup').hidden = false;
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else
+      document.documentElement
+        .requestFullscreen({ navigationUI: 'hide' })
+        .catch(() => options.notify('מסך מלא לא זמין'));
+  }
+  document.addEventListener('fullscreenchange', () => {
+    const on = !!document.fullscreenElement;
+    fullscreenBtn.setAttribute('aria-pressed', String(on));
+    fullscreenBtn.replaceChildren(icon(on ? 'minimize-2' : 'maximize-2'));
+    fullscreenBtn.setAttribute('aria-label', on ? 'צא ממסך מלא' : 'מסך מלא');
+  });
 
   /* ------------------------------- events ------------------------------- */
   area.querySelector('.map-tools').addEventListener('click', (e) => {
@@ -637,6 +738,7 @@ export function createMap(options) {
     }
     if (action === 'snapshot') setSelecting(!selecting);
     if (action === 'draw') routeTool.isDrawing() ? routeTool.stop() : routeTool.start();
+    if (action === 'pin') setPinning(!pinning);
     if (action === 'layers') toggleLayers();
     if (action === 'fullscreen') toggleFullscreen();
   });
@@ -651,14 +753,14 @@ export function createMap(options) {
 
   // Long press on touch / right click on desktop: add a point here.
   map.on('contextmenu', (e) => {
-    if (measuring || selecting || routeTool.isDrawing()) return;
+    if (measuring || selecting || pinning || routeTool.isDrawing()) return;
     options.onAdd(e.latlng.lat, e.latlng.lng);
   });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (area.classList.contains('is-fullscreen')) toggleFullscreen();
       if (measuring) setMeasuring(false);
+      if (pinning) setPinning(false);
       if (selecting) setSelecting(false);
       routeTool.stop();
       toggleLayers(false);
@@ -680,21 +782,17 @@ export function createMap(options) {
       routeTool.refreshTheme();
       update(points, {});
     },
-    /** Shows a point summary over the map (mobile map tab). */
-    showPoint(p, value, onDetails) {
-      showReadout(
-        h(
-          'div',
-          null,
-          h('div', { text: `${p.index}. ${p.name}` }),
-          h('div.coord', { dir: 'ltr', text: value }),
-          h('button.btn-text', { type: 'button', text: 'פרטים', onclick: onDetails }),
-        ),
-      );
+    /**
+     * Tells the map which parts of it the search bar and the drawer cover, so framing and the pin
+     * crosshair use the part that shows.
+     * @param {{ top: number, right: number, bottom: number, left: number }} next
+     */
+    setInsets(next) {
+      insets = next;
+      renderPin();
     },
-    hideReadout() {
-      if (!measuring && !selecting && !routeTool.isDrawing()) showReadout(null);
-    },
+    /** Re-renders what depends on the coordinate format (the pin readout). */
+    refreshFormat: renderPin,
     clearSelection,
     setRoutes: (routes) => routeTool.setRoutes(routes),
     /** Continues drawing a route (or starts a new one without an id). */

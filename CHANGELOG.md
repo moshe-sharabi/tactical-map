@@ -3,6 +3,27 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.0.0]
+
+### Changed
+
+- The map is now the whole screen. The message moved to a search bar at the top (tap it to open the message
+  and the converted text); the points, formats and routes are in a drawer at the bottom that drags between
+  its summary line, half and full height. The same on desktop, as a column on the right.
+- On touch screens the zoom buttons are hidden (pinch to zoom).
+- The theme is chosen in the menu; history also opens from the menu.
+
+### Added
+
+- Pin points on the map: a crosshair with its live coordinate; move the map and pin, as many times as needed.
+- Reorder points by dragging their handle, or with "move up / down" in the point details. The order is kept,
+  and used by the map numbers, the route line, exports and share links.
+
+### Fixed
+
+- The full screen button did nothing on phones. It now uses the browser's full screen, and is hidden where the
+  browser does not offer it (iPhone).
+
 ## [2.2.2]
 
 ### Fixed

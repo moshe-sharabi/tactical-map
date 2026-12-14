@@ -26,6 +26,12 @@ requests are map tiles and, when a point is expanded, its elevation.
   Grid pairs are ambiguous (UTM or ITM, either order). The parser ranks the readings by whether they fall
   inside Israel, picks the best one and keeps the rest one tap away.
 
+- **Map first:** the map fills the screen. A search bar on top takes the message; a drawer at the bottom
+  holds the points, and drags between its summary line, half and full height.
+- **Pin points on the map:** move the map under a crosshair (its coordinate shows live, in the chosen format)
+  and pin as many points as you like, or long-press anywhere.
+- **Reorder points** by dragging their handle (finger or mouse) or with "move up / down" in the details.
+  The order carries into the list, the map numbers, the route line, exports and share links.
 - **Converts** every point, or the whole message in place, to UTM, ITM, WGS84, DMS, MGRS, a Google Maps link
   or a Waze link, either replacing the original coordinates or showing both.
 - **Names** each point from the text around it (`נקודת כינוס: 724021/547439` → "נקודת כינוס").
@@ -36,7 +42,7 @@ requests are map tiles and, when a point is expanded, its elevation.
   photo, the 2026 streets map and the 1:25,000 topographic map) with more behind "more maps" (GovMap aerials
   from 2003 to 2026, infrared, English streets and the 1935 map; Google map and terrain, Bing hybrid and roads,
   OpenTopoMap, Esri topographic, OpenStreetMap) and trail and label overlays; Bereshit polygons for the points or all of them; drag points to move them;
-  long-press to add one; route line; measure tool; your location; full screen. Each map zooms to its deepest
+  long-press to add one; route line; measure tool; your location; full screen (where the browser offers it). Each map zooms to its deepest
   real tiles and then at most two levels of digital zoom, so the map never turns blank.
 - **Routes:** draw a route on the map by tapping its vertices or freehand with a finger or mouse (two fingers
   still pan and zoom), with undo. Each route shows its length and every leg's distance and bearing; routes
