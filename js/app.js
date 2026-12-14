@@ -687,16 +687,21 @@ function routeItem(r) {
             setRoutes(state.routes.map((x) => (x.id === r.id && value ? { ...x, name: value.slice(0, 80) } : x)));
           },
         })
-      : h('button.route-name', {
-          type: 'button',
-          text: r.name,
-          title: 'שנה שם',
-          onclick: () => {
-            state.renamingRoute = r.id;
-            renderPoints();
-            /** @type {HTMLInputElement|null} */ (document.querySelector('.route-name-input'))?.select();
+      : h(
+          'button.route-name.editable-name',
+          {
+            type: 'button',
+            title: 'שנה שם',
+            'aria-label': `${r.name}, שנה שם`,
+            onclick: () => {
+              state.renamingRoute = r.id;
+              renderPoints();
+              /** @type {HTMLInputElement|null} */ (document.querySelector('.route-name-input'))?.select();
+            },
           },
-        });
+          h('span', { text: r.name }),
+          icon('pencil', 'name-hint'),
+        );
   return h(
     'li.route',
     { 'data-route': r.id },
@@ -749,11 +754,6 @@ function routeItem(r) {
         state.openRoute = open ? null : r.id;
         renderPoints();
       }),
-      action('שנה שם', 'pencil', () => {
-        state.renamingRoute = r.id;
-        renderPoints();
-        /** @type {HTMLInputElement|null} */ (document.querySelector('.route-name-input'))?.select();
-      }),
       action(r.directed ? 'בטל כיוון' : 'כיווני', 'move-right', () =>
         setRoutes(state.routes.map((x) => (x.id === r.id ? { ...x, directed: !r.directed } : x))),
       ),
@@ -772,19 +772,30 @@ function routeItem(r) {
   );
 }
 
+/**
+ * A point's name. A tap on a closed point opens it, as anywhere on its row; on the open point the name
+ * shows a pencil, and a tap edits it in place. Two deliberate taps, so scrolling the list never starts
+ * an edit by mistake.
+ */
 function pointName(p) {
+  if (state.expanded !== p.key) return h('div.point-name', { text: p.name });
   if (state.renamingPoint !== p.key)
-    return h('button.point-name', {
-      type: 'button',
-      text: p.name,
-      title: 'שנה שם',
-      onclick: (e) => {
-        e.stopPropagation();
-        state.renamingPoint = p.key;
-        renderPoints();
-        /** @type {HTMLInputElement|null} */ (document.querySelector('.point-name-input'))?.select();
+    return h(
+      'button.point-name.editable-name',
+      {
+        type: 'button',
+        title: 'שנה שם',
+        'aria-label': `${p.name}, שנה שם`,
+        onclick: (e) => {
+          e.stopPropagation();
+          state.renamingPoint = p.key;
+          renderPoints();
+          /** @type {HTMLInputElement|null} */ (document.querySelector('.point-name-input'))?.select();
+        },
       },
-    });
+      h('span', { text: p.name }),
+      icon('pencil', 'name-hint'),
+    );
   const stop = (e) => e.stopPropagation();
   return h('input.point-name-input', {
     type: 'text',

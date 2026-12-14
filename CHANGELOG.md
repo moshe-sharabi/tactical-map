@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Choose the heading source by hand while navigating: auto, compass or GPS. The choice is kept.
 - Remove a point straight from its row, and undo it ("בטל" in the message). Deleting a route and clearing the
   screen can be undone too.
-- Tap a point's or a route's name to rename it in place.
+- Rename in place: tap a route's name (it shows a pencil); on an open point, tap its name. The separate
+  rename button is gone.
 - Layers: hide the Bereshit polygons of the points, and go back to the default map in one tap.
 
 ### Changed

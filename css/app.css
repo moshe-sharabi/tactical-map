@@ -1119,6 +1119,9 @@ button.point-name {
   cursor: text;
 }
 button.point-name { display: inline-block; max-width: 100%; }
+.editable-name { display: inline-flex; align-items: baseline; gap: 6px; }
+.editable-name .name-hint { flex: none; width: 13px; height: 13px; color: var(--ink-2); opacity: 0.7; translate: 0 1px; }
+.editable-name:hover .name-hint { opacity: 1; }
 button.route-name { font-weight: 600; }
 .point-name-input { width: 100%; font: inherit; font-weight: 600; padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink); }
 .route-name-input { flex: 1; min-width: 0; font: inherit; font-weight: 600; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink); }
