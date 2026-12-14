@@ -809,6 +809,13 @@ test('route: named, coloured and directed while drawing; reversed from the list'
   await expect(route.locator('.route-swatch')).toHaveAttribute('style', /#2563eb/);
   await route.getByRole('button', { name: 'בטל כיוון' }).click();
   await expect(page.locator('#map .route-arrow')).toHaveCount(0);
+
+  // A press outside the colours closes them, and the press still does what it pressed.
+  await route.getByRole('button', { name: 'צבע הציר' }).click();
+  await expect(route.locator('.color-swatches')).toBeVisible();
+  await route.getByRole('button', { name: 'כיווני' }).click();
+  await expect(route.locator('.color-swatches')).toHaveCount(0);
+  await expect.poll(async () => (await savedRoute()).directed).toBe(true);
 });
 
 /* --------------------------------- share a selection -------------------------------- */
@@ -1115,6 +1122,12 @@ test('layers: hide the Bereshit polygons, and go back to the default map', async
 test('tap a route’s name to rename it; its actions are buttons', async ({ page }) => {
   await page.goto('/#r=' + encodeURIComponent('דרך') + '~' + encodeURIComponent('_p~iF~ps|U_ulLnnqC') + '!2');
   await showList(page);
+  // The empty row between the name and the delete button does not start a rename.
+  const row = await page.locator('li.route .route-row').boundingBox();
+  const name = await page.locator('li.route .route-name').boundingBox();
+  expect(name.width).toBeLessThan(row.width / 2);
+  await page.mouse.click(name.x - 40, name.y + name.height / 2);
+  await expect(page.locator('li.route .route-name-input')).toHaveCount(0);
   await page.locator('li.route .route-name').click();
   const field = page.locator('li.route').getByRole('textbox', { name: 'שם הציר' });
   await field.fill('דרך חדשה');

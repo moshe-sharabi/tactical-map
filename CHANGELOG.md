@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.3]
+
+### Fixed
+
+- A press anywhere outside a route's open colours closes them, and still does what it pressed.
+- Only a route's name and its pencil start a rename, not the empty row up to the delete button.
+
 ## [3.3.2]
 
 ### Changed
