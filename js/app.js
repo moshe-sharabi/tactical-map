@@ -754,12 +754,10 @@ function routeItem(r) {
 }
 
 /**
- * A point's name. A tap on a closed point opens it, as anywhere on its row; on the open point the name
- * shows a pencil, and a tap edits it in place. Two deliberate taps, so scrolling the list never starts
- * an edit by mistake.
+ * A point's name, with a pencil: a tap on the name edits it in place, open or closed, as for a route.
+ * The rest of the row opens the point.
  */
 function pointName(p) {
-  if (state.expanded !== p.key) return h('div.point-name', { text: p.name });
   if (state.renamingPoint !== p.key)
     return h(
       'button.point-name.editable-name',

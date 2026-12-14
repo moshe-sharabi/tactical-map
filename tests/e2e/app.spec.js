@@ -162,12 +162,9 @@ test('remove a point from its row, and undo it', async ({ page }) => {
 
 test('tap a point’s name to rename it', async ({ page }) => {
   await enter(page, THREE);
-  // The first tap opens the point; it doesn't start an edit.
-  await points(page).first().locator('.point-name').click();
-  await expect(points(page).first().locator('.point-details')).toHaveCount(1);
-  await expect(points(page).first().locator('.point-name-input')).toHaveCount(0);
-  // On the open point, the name edits.
+  // A tap on the name edits it right away, without opening the point.
   await points(page).first().locator('button.point-name').click();
+  await expect(points(page).first().locator('.point-details')).toHaveCount(0);
   const field = points(page).first().locator('.point-name-input');
   await field.fill('נקודת כינוס');
   await field.press('Enter');
