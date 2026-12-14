@@ -708,7 +708,21 @@ function routeItem(r) {
     h(
       'div.route-row',
       null,
-      h('span.route-swatch', { 'aria-hidden': 'true', style: `--swatch: ${routeColor(r)}` }),
+      // The colour mark is the colour button: a tap opens the colours under the name.
+      h(
+        'button.route-swatch-btn',
+        {
+          type: 'button',
+          title: 'צבע הציר',
+          'aria-label': 'צבע הציר',
+          'aria-expanded': String(state.coloringRoute === r.id),
+          onclick: () => {
+            state.coloringRoute = state.coloringRoute === r.id ? null : r.id;
+            renderPoints();
+          },
+        },
+        h('span.route-swatch', { style: `--swatch: ${routeColor(r)}` }),
+      ),
       name,
       h(
         'button.btn.btn-quiet.btn-icon.route-delete',
@@ -763,10 +777,6 @@ function routeItem(r) {
             toast(`הכיוון של "${r.name}" התהפך`);
           })
         : null,
-      action('צבע', 'palette', () => {
-        state.coloringRoute = state.coloringRoute === r.id ? null : r.id;
-        renderPoints();
-      }),
       action('המשך ציור', 'spline', () => showOnMap(() => map?.drawRoute(r.id))),
     ),
   );
