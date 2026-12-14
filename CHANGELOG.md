@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.1]
+
+### Fixed
+
+- A new release could take up to 10 minutes to show, because the offline worker read files through the
+  browser's cache. It now checks each file with the server (offline still works).
+
 ## [2.2.0]
 
 ### Added

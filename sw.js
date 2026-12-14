@@ -1,7 +1,7 @@
 // Service worker: makes the app work offline after the first visit.
 // App files: network first (so updates arrive), falling back to the cache when offline.
 // Map tiles and other third-party requests are not cached.
-const CACHE = 'tactical-map-v2.2.0';
+const CACHE = 'tactical-map-v2.2.1';
 
 const APP_SHELL = [
   './',
@@ -56,7 +56,11 @@ const APP_SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)));
+  // 'reload' skips the browser's HTTP cache (GitHub Pages lets it keep files for 10 minutes), so a new
+  // version is never installed with some of the old version's files.
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: 'reload' })))),
+  );
   self.skipWaiting();
 });
 
@@ -72,8 +76,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  // Network first, always checked with the server ('no-cache' revalidates: an unchanged file is a quick 304),
+  // so a new release shows on the next load; the saved copy serves offline.
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
