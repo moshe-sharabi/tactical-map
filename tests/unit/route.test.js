@@ -139,3 +139,78 @@ test('GPX routes (rte) are read as routes', () => {
     [31.2, 35.2],
   ]);
 });
+
+test('arrows along a line: evenly spaced, pointing the way it was drawn', async () => {
+  const { arrowsAlong } = await import('../../js/core/route.js');
+  const line = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 100 },
+  ];
+  const arrows = arrowsAlong(line, 50);
+  assert.deepEqual(
+    arrows.map((a) => [a.x, a.y, a.angle]),
+    [
+      [25, 0, 0],
+      [75, 0, 0],
+      [100, 25, 90],
+      [100, 75, 90],
+    ],
+  );
+  // Too short for the spacing: one arrow in the middle.
+  assert.deepEqual(
+    arrowsAlong(
+      [
+        { x: 0, y: 0 },
+        { x: 0, y: -10 },
+      ],
+      80,
+    ),
+    [{ x: 0, y: -5, angle: -90 }],
+  );
+  assert.deepEqual(arrowsAlong([{ x: 3, y: 3 }], 80), []);
+});
+
+test('routes keep their colour and direction through sanitizing', async () => {
+  const { sanitizeRoutes, ROUTE_COLORS } = await import('../../js/core/route.js');
+  const coords = [
+    [31.7, 35.2],
+    [31.8, 35.3],
+  ];
+  const [a, b, c] = sanitizeRoutes([
+    { name: 'א', color: '#16A34A', directed: true, coords },
+    { name: 'ב', color: 'hotpink', directed: 'yes', coords },
+    { name: 'ג', coords },
+  ]);
+  assert.equal(a.color, '#16a34a');
+  assert.equal(a.directed, true);
+  assert.equal(b.directed, undefined);
+  assert.ok(ROUTE_COLORS.some((x) => x.hex === b.color) && b.color !== a.color);
+  assert.ok(c.color !== a.color && c.color !== b.color);
+});
+
+test('share links carry each route’s colour and direction, and read older links', () => {
+  const coords = [
+    [31.77, 35.22],
+    [31.78, 35.23],
+  ];
+  const hash = encodeShareHash(
+    [],
+    [
+      { name: 'כחול', color: '#2563eb', directed: true, coords },
+      { name: 'רגיל', color: '#111827', coords },
+    ],
+  );
+  const { routes } = decodeShareHash(hash);
+  assert.deepEqual(
+    routes.map((r) => [r.name, r.color, !!r.directed]),
+    [
+      ['כחול', '#2563eb', true],
+      ['רגיל', '#111827', false],
+    ],
+  );
+  // A link from before colours: the line alone.
+  const old = decodeShareHash('#r=' + encodeURIComponent('ישן') + '~' + encodeURIComponent('_p~iF~ps|U_ulLnnqC'));
+  assert.equal(old.routes[0].color, '#7c3aed');
+  assert.equal(old.routes[0].coords.length, 2);
+});

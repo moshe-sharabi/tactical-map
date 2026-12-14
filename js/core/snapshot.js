@@ -149,14 +149,14 @@ export function niceLength(meters) {
 const GRID_STEPS = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
 
 /**
- * Coordinate grid lines over a plan: lines of constant easting and northing of UTM zone 36 or ITM,
- * sampled into polylines in image pixels (they are slightly curved in Web Mercator).
- * @param {Plan} plan
+ * Coordinate grid lines over an area: lines of constant easting and northing of UTM zone 36 or ITM,
+ * sampled into polylines of lat/lon points (they are slightly curved in Web Mercator). About 4 to 10
+ * lines each way, at a round step.
  * @param {Bounds} bounds
  * @param {'utm'|'itm'} system
- * @returns {{ step: number, lines: Array<{ axis: 'e'|'n', value: number, label: string, points: Array<{x: number, y: number}> }> }}
+ * @returns {{ step: number, lines: Array<{ axis: 'e'|'n', value: number, label: string, points: Array<{lat: number, lon: number}> }> }}
  */
-export function gridLines(plan, bounds, system = 'utm') {
+export function gridGeo(bounds, system = 'utm') {
   const forward = system === 'itm' ? (lat, lon) => toItm(lat, lon) : (lat, lon) => toUtm(lat, lon, ISRAEL_ZONE);
   const inverse = system === 'itm' ? (e, n) => fromItm(e, n) : (e, n) => fromUtm(e, n, ISRAEL_ZONE);
   const corners = [];
@@ -179,19 +179,28 @@ export function gridLines(plan, bounds, system = 'utm') {
   const SAMPLES = 16;
   for (let e = Math.ceil(minE / step) * step; e <= maxE; e += step) {
     const points = [];
-    for (let i = 0; i <= SAMPLES; i++) {
-      const ll = inverse(e, minN + ((maxN - minN) * i) / SAMPLES);
-      points.push(toImage(plan, ll.lat, ll.lon));
-    }
+    for (let i = 0; i <= SAMPLES; i++) points.push(inverse(e, minN + ((maxN - minN) * i) / SAMPLES));
     lines.push({ axis: 'e', value: e, label: label('e', e), points });
   }
   for (let n = Math.ceil(minN / step) * step; n <= maxN; n += step) {
     const points = [];
-    for (let i = 0; i <= SAMPLES; i++) {
-      const ll = inverse(minE + ((maxE - minE) * i) / SAMPLES, n);
-      points.push(toImage(plan, ll.lat, ll.lon));
-    }
+    for (let i = 0; i <= SAMPLES; i++) points.push(inverse(minE + ((maxE - minE) * i) / SAMPLES, n));
     lines.push({ axis: 'n', value: n, label: label('n', n), points });
   }
   return { step, lines };
+}
+
+/**
+ * The grid of {@link gridGeo} in image pixels of a plan.
+ * @param {Plan} plan
+ * @param {Bounds} bounds
+ * @param {'utm'|'itm'} system
+ * @returns {{ step: number, lines: Array<{ axis: 'e'|'n', value: number, label: string, points: Array<{x: number, y: number}> }> }}
+ */
+export function gridLines(plan, bounds, system = 'utm') {
+  const { step, lines } = gridGeo(bounds, system);
+  return {
+    step,
+    lines: lines.map((l) => ({ ...l, points: l.points.map((p) => toImage(plan, p.lat, p.lon)) })),
+  };
 }

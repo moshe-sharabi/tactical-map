@@ -33,6 +33,7 @@ test('every source is complete and served over https', () => {
     assert.ok(['main', 'more'].includes(s.group), s.id);
     assert.match(tileUrl(s, 1, 2, 3), /^https:\/\/[^{}]+$/, s.id);
     assert.ok(s.maxNativeZoom >= 15 && s.maxNativeZoom <= 20, s.id);
+    assert.ok(s.opacity === undefined || (s.opacity > 0 && s.opacity <= 1), s.id);
   }
   assert.equal(getBase(DEFAULT_BASE).id, DEFAULT_BASE);
   assert.equal(getBase('no-such-map').id, BASE_SOURCES[0].id);
@@ -54,6 +55,10 @@ test('xyz and quadkey templates are filled', () => {
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/15/13324/19583',
   );
   assert.equal(tileUrl(getBase('bing'), 3, 5, 3), 'https://ecn.t0.tiles.virtualearth.net/tiles/a213.jpeg?g=129');
+  assert.equal(
+    tileUrl(getBase('govmap-latest'), 19590, 13341, 15),
+    'https://tactical-map.tactical-map.workers.dev/govmap/latest/15/19590/13341.jpg',
+  );
   assert.equal(
     tileUrl(getBase('govmap-ortho'), 19590, 13341, 15),
     'https://tactical-map.tactical-map.workers.dev/govmap/tms/orto2025me_update/15/19590/13341.jpg',
@@ -86,10 +91,10 @@ test('file size estimate', () => {
 });
 
 test('GovMap layers load through the Worker, with real tile paths', async () => {
-  const { isGovmapTilePath } = await import('../../worker/lib.js');
+  const { isGovmapTilePath, latestTilePaths } = await import('../../worker/lib.js');
   for (const s of ALL.filter((s) => s.url.includes('/govmap/'))) {
     const path = tileUrl(s, 19590, 13341, 15).split('/govmap/')[1];
-    assert.ok(isGovmapTilePath(path), s.id);
+    assert.ok(isGovmapTilePath(path) || latestTilePaths(path), s.id);
     assert.equal(s.provider, 'Govmap', s.id);
   }
 });

@@ -18,6 +18,7 @@ import {
 
 /** Zoom levels a source with a shallowest tile zoom may be shown below it (its tiles shrunk). */
 const SHRINK_ZOOM = 1;
+import { gridGeo } from '../core/snapshot.js';
 import { h, icon } from './dom.js';
 import { createRouteTool } from './route-draw.js';
 
@@ -54,8 +55,22 @@ function sourceLayer(source, extra = {}) {
     minNativeZoom: source.minNativeZoom,
     minZoom: source.minNativeZoom ? source.minNativeZoom - SHRINK_ZOOM : (source.minZoom ?? 0),
     attribution: source.attribution,
+    opacity: source.opacity ?? 1,
     ...extra,
   });
+}
+
+/** Where a sampled grid line crosses a latitude or a longitude, by linear interpolation. */
+function crossing(points, key, value) {
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    if ((a[key] - value) * (b[key] - value) <= 0 && a[key] !== b[key]) {
+      const t = (value - a[key]) / (b[key] - a[key]);
+      return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+    }
+  }
+  return null;
 }
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -161,6 +176,47 @@ export function createMap(options) {
     }
   }
   for (const id of settings.overlays || []) setOverlay(id, true);
+
+  /* ---------------------------- coordinate grid ---------------------------- */
+  // UTM or ITM grid lines over the view, with their values (km) along the top and the side of the
+  // uncovered part of the map. Redrawn after every move; the step follows the zoom.
+  const gridLayer = L.layerGroup().addTo(map);
+  function drawGrid() {
+    gridLayer.clearLayers();
+    const system = settings.grid;
+    if (system !== 'utm' && system !== 'itm') return;
+    const b = map.getBounds().pad(0.1);
+    const { lines } = gridGeo(
+      { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() },
+      system,
+    );
+    const size = map.getSize();
+    const top = map.containerPointToLatLng([size.x / 2, insets.top + 12]).lat;
+    const side = map.containerPointToLatLng([insets.left + 22, size.y / 2]).lng;
+    for (const line of lines) {
+      gridLayer.addLayer(
+        L.polyline(
+          line.points.map((p) => [p.lat, p.lon]),
+          { color: '#101418', weight: 1, opacity: 0.55, interactive: false, className: 'grid-line' },
+        ),
+      );
+      const at = line.axis === 'e' ? crossing(line.points, 'lat', top) : crossing(line.points, 'lon', side);
+      if (at)
+        gridLayer.addLayer(
+          L.marker([at.lat, at.lon], {
+            interactive: false,
+            keyboard: false,
+            icon: L.divIcon({ className: 'grid-label', html: line.label, iconSize: null }),
+          }),
+        );
+    }
+  }
+  map.on('moveend zoomend', drawGrid);
+  drawGrid();
+  function setGrid(system) {
+    settings.grid = system;
+    drawGrid();
+  }
 
   const allPolygonsLayer = L.layerGroup();
   const polygonsLayer = L.layerGroup().addTo(map);
@@ -459,12 +515,12 @@ export function createMap(options) {
         }),
         h('span.layer-name', null, sourceLabel(b), b.note ? h('small', { text: b.note }) : null),
       );
-    const check = (text, checked, apply) =>
+    const check = (text, checked, apply, note) =>
       h(
         'label',
         null,
         h('input', { type: 'checkbox', checked, onchange: (e) => apply(e.target.checked) }),
-        h('span.layer-name', { text }),
+        h('span.layer-name', null, text, note ? h('small', { text: note }) : null),
       );
     const setting = (text, key, apply) =>
       check(text, !!settings[key], (on) => {
@@ -472,33 +528,61 @@ export function createMap(options) {
         apply(on);
       });
     const overlay = (o) =>
-      check(o.name, (settings.overlays || []).includes(o.id), (on) => {
-        const ids = new Set(settings.overlays || []);
-        on ? ids.add(o.id) : ids.delete(o.id);
-        options.onSettings({ overlays: [...ids] });
-        setOverlay(o.id, on);
-      });
+      check(
+        sourceLabel(o),
+        (settings.overlays || []).includes(o.id),
+        (on) => {
+          const ids = new Set(settings.overlays || []);
+          on ? ids.add(o.id) : ids.delete(o.id);
+          options.onSettings({ overlays: [...ids] });
+          setOverlay(o.id, on);
+        },
+        o.note,
+      );
 
     const main = BASE_SOURCES.filter((b) => b.group === 'main');
     const more = BASE_SOURCES.filter((b) => b.group === 'more');
-    const moreOverlays = OVERLAY_SOURCES.filter((o) => o.group === 'more');
-    const moreOpen = baseSource.group === 'more' || moreOverlays.some((o) => (settings.overlays || []).includes(o.id));
+    const gridChoice = h(
+      'div.grid-choice',
+      { role: 'radiogroup', 'aria-label': 'רשת קואורדינטות' },
+      ...[
+        ['none', 'ללא'],
+        ['utm', 'UTM'],
+        ['itm', 'ITM'],
+      ].map(([value, text]) =>
+        h(
+          'label',
+          null,
+          h('input', {
+            type: 'radio',
+            name: 'grid',
+            checked: (settings.grid || 'none') === value,
+            onchange: () => {
+              options.onSettings({ grid: value });
+              setGrid(value);
+            },
+          }),
+          h('span', { text }),
+        ),
+      ),
+    );
     layersPanel.replaceChildren(
       h('div.label', { text: 'מפת בסיס' }),
       ...main.map(radio),
-      h('hr'),
-      h('div.label', { text: 'שכבות' }),
-      ...OVERLAY_SOURCES.filter((o) => o.group === 'main').map(overlay),
-      setting('כל פוליגוני בראשית', 'bereshitAll', setAllPolygons),
-      setting('קו בין הנקודות לפי הסדר', 'route', () => drawRoute()),
-      h('hr'),
       h(
         'details.layers-more',
-        { open: moreOpen },
+        { open: baseSource.group === 'more' },
         h('summary', null, h('span', { text: 'עוד מפות' }), icon('chevron-down', 'icon-sm')),
         ...more.map(radio),
-        ...moreOverlays.map(overlay),
       ),
+      h('hr'),
+      h('div.label', { text: 'רשת קואורדינטות' }),
+      gridChoice,
+      h('hr'),
+      h('div.label', { text: 'שכבות' }),
+      setting('כל פוליגוני בראשית', 'bereshitAll', setAllPolygons),
+      setting('קו בין הנקודות לפי הסדר', 'route', () => drawRoute()),
+      ...OVERLAY_SOURCES.map(overlay),
     );
   }
 
@@ -790,6 +874,7 @@ export function createMap(options) {
     setInsets(next) {
       insets = next;
       renderPin();
+      drawGrid();
     },
     /** Re-renders what depends on the coordinate format (the pin readout). */
     refreshFormat: renderPin,
@@ -805,6 +890,7 @@ export function createMap(options) {
         overlays: [...overlayLayers.keys()].map(getOverlay).filter(Boolean),
         polygons: settings.bereshitAll ? options.allPolygons : currentPolygons,
         route: !!settings.route,
+        grid: settings.grid === 'utm' || settings.grid === 'itm' ? settings.grid : 'none',
       };
     },
     invalidate() {

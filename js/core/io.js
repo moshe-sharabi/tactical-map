@@ -6,11 +6,11 @@
 import { escapeXml } from './escape.js';
 import { formatItm, formatUtmShort } from './formats.js';
 import { isValidLatLon } from './bounds.js';
-import { sanitizeRoutes } from './route.js';
+import { routeColor, sanitizeRoutes } from './route.js';
 
 /**
  * @typedef {{ name: string, lat: number, lon: number }} NamedPoint
- * @typedef {{ name: string, coords: Array<[number, number]> }} NamedRoute
+ * @typedef {{ name: string, color?: string, coords: Array<[number, number]> }} NamedRoute
  */
 
 const f7 = (n) => n.toFixed(7);
@@ -38,6 +38,11 @@ export function exportName(points, now = new Date()) {
   return `Map_${date}_${time}_${shortHash(points.map((p) => f7(p.lat) + f7(p.lon)).join(''))}`;
 }
 
+/** KML colours are aabbggrr. @param {string} hex '#rrggbb' */
+function kmlColor(hex) {
+  return `ff${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`;
+}
+
 /**
  * @param {NamedPoint[]} points
  * @param {string} documentName
@@ -49,15 +54,13 @@ export function toKml(points, documentName, routes = []) {
       (r) => `
     <Placemark>
       <name>${escapeXml(r.name)}</name>
-      <styleUrl>#route</styleUrl>
+      <Style><LineStyle><color>${kmlColor(routeColor(r))}</color><width>4</width></LineStyle></Style>${
+        r.directed ? '\n      <ExtendedData><Data name="directed"><value>1</value></Data></ExtendedData>' : ''
+      }
       <LineString><tessellate>1</tessellate><coordinates>${r.coords.map(([lat, lon]) => `${f7(lon)},${f7(lat)},0`).join(' ')}</coordinates></LineString>
     </Placemark>`,
     )
     .join('');
-  const style = routes.length
-    ? `
-    <Style id="route"><LineStyle><color>ff1f6fe8</color><width>4</width></LineStyle></Style>`
-    : '';
   const placemarks = points
     .map(
       (p) => `
@@ -70,7 +73,7 @@ export function toKml(points, documentName, routes = []) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
-    <name>${escapeXml(documentName)}</name>${style}${placemarks}${lines}
+    <name>${escapeXml(documentName)}</name>${placemarks}${lines}
   </Document>
 </kml>
 `;
@@ -115,7 +118,8 @@ export function toGeoJson(points, routes = []) {
       })),
       ...routes.map((r) => ({
         type: 'Feature',
-        properties: { name: r.name },
+        // `stroke` is the simplestyle-spec line colour, read by geojson.io, GitHub and others.
+        properties: { name: r.name, stroke: routeColor(r), ...(r.directed ? { directed: true } : {}) },
         geometry: { type: 'LineString', coordinates: r.coords.map(([lat, lon]) => [Number(f7(lon)), Number(f7(lat))]) },
       })),
     ],
@@ -306,7 +310,11 @@ function routesFromKml(text) {
         const [lon, lat] = c.split(',').map(Number);
         return [lat, lon];
       });
-    out.push({ name: tagText(body, 'name'), coords });
+    // An inline LineStyle colour (aabbggrr), as this app writes it.
+    const abgr = (body.match(/<(?:\w+:)?LineStyle\b[\s\S]*?<(?:\w+:)?color>\s*([0-9a-f]{8})\s*</i) || [])[1];
+    const color = abgr ? `#${abgr.slice(6, 8)}${abgr.slice(4, 6)}${abgr.slice(2, 4)}`.toLowerCase() : undefined;
+    const directed = /<Data\s+name="directed"\s*>\s*<value>\s*1\s*<\/value>/i.test(body);
+    out.push({ name: tagText(body, 'name'), color, directed, coords });
   }
   return out;
 }
@@ -330,6 +338,8 @@ function routesFromGeoJson(data) {
     for (const line of lines)
       out.push({
         name: (f.properties && (f.properties.name || f.properties.title)) || '',
+        color: f.properties?.stroke,
+        directed: f.properties?.directed === true,
         coords: (line || []).map(([lon, lat]) => [lat, lon]),
       });
   }

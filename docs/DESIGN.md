@@ -45,6 +45,7 @@ Three themes, chosen automatically from the system setting and switchable from t
 | `--primary`    | `#0f1215` | `#e6e9ec` | `#4a0f0a`   | Primary button fill: ink, not a brand color |
 | `--on-primary` | `#ffffff` | `#0d1013` | `#ff4a3d`   | Primary button text                         |
 | `--overlay`    | `#0a7ea8` | `#38bdf8` | `#b3342b`   | Reference overlays (Bereshit polygons)      |
+| `--route`      | `#7c3aed` | `#c4b5fd` | `#ff4a3d`   | Default route colour; every route at night  |
 | `--danger`     | `#b42318` | `#f97066` | `#ff4a3d`   | Errors, destructive actions                 |
 
 Rules:
@@ -52,6 +53,8 @@ Rules:
 - `--signal` is never used for buttons, links, backgrounds or decoration.
 - The primary button is ink-colored. It is the strongest element on screen because of contrast, not hue.
   In the night theme it is a dark red fill with bright red text, so it doesn't glare.
+- Routes take one of eight user-picked colours (violet by default; orange is not offered, it stays for
+  points). In the night theme every route is drawn in `--route`.
 - Map tiles are filtered in the night theme (`grayscale → sepia → hue-rotate → dim`) so the map
   doesn't break dark adaptation.
 
@@ -98,7 +101,7 @@ The map is the whole screen; everything else floats over it.
    measure, map image, full screen (only where the browser offers it).
 4. **Drawer** at the bottom with three heights: _peek_ (the summary line: point count, Bereshit cells, copy,
    share, export), _half_ and _full_. Drag or tap its head to move it; arrow keys on the grip. Inside:
-   the target format (`UTM`, `ITM`, `WGS84`, `DMS`, `MGRS`, `Google`, `Waze`), the points (ruled list,
+   the target format (`UTM` and `Google` as buttons, the rest in a list), the points (ruled list,
    with a drag handle to reorder) and the routes.
 5. **Pin mode:** a crosshair fixed in the middle of the uncovered part of the map, with its coordinate live
    in the readout; the map moves under it and "נעץ כאן" adds a point.

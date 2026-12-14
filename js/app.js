@@ -15,7 +15,8 @@ import { parseText } from './core/parse.js';
 import { buildPoints, emptyEdits, moveKey, newExtraKey, pruneEdits } from './core/points.js';
 import { decodeShareHash, encodeShareHash } from './core/share.js';
 import { resolveShortLink } from './core/worker.js';
-import { newRouteId, routeLegs, routeLength, sanitizeRoutes } from './core/route.js';
+import { newRouteId, routeColor, routeLegs, routeLength, sanitizeRoutes } from './core/route.js';
+import { colorSwatches } from './ui/route-draw.js';
 import { formatDistance, inverse, toMils } from './geo/measure.js';
 import { $, coord, h, icon } from './ui/dom.js';
 import { copyText, download, toast } from './ui/feedback.js';
@@ -29,6 +30,8 @@ import {
   openExportSheet,
   openHelpSheet,
   openHistorySheet,
+  openConfirmSheet,
+  openShareSheet,
   openMenuSheet,
 } from './ui/sheets.js';
 import { addToHistory, loadSession, loadSettings, saveSession, saveSettings } from './ui/storage.js';
@@ -51,6 +54,7 @@ const state = {
   routes: [],
   openRoute: /** @type {string|null} */ (null),
   renamingRoute: /** @type {string|null} */ (null),
+  coloringRoute: /** @type {string|null} */ (null),
   elevations: new Map(),
 };
 
@@ -226,7 +230,10 @@ function renderStatus() {
   } else {
     status.textContent = 'הדבק הודעה או נעץ נקודה במפה';
   }
-  $('clearBtn').hidden = !state.text && !state.edits.extra.length && !state.routes.length;
+  const anything = !!state.text || state.edits.extra.length > 0 || state.routes.length > 0;
+  $('clearBtn').hidden = !anything;
+  $('sampleBtn').hidden = !!state.text.trim();
+  /** @type {HTMLButtonElement} */ ($('clearScreenBtn')).disabled = !anything;
 }
 
 /** The search bar shows the start of the message, or what to do. */
@@ -236,10 +243,13 @@ function renderCompose() {
   $('composeBtn').classList.toggle('has-text', !!first);
 }
 
+/** The original formats (UTM, a Google link) as buttons; the others in a "more" list beside them. */
 function renderFormats() {
   const el = $('formats');
+  const others = FORMATS.filter((f) => !f.primary);
+  const other = others.find((f) => f.id === settings.format);
   el.replaceChildren(
-    ...FORMATS.map((f) =>
+    ...FORMATS.filter((f) => f.primary).map((f) =>
       h('button', {
         type: 'button',
         title: f.title,
@@ -247,6 +257,21 @@ function renderFormats() {
         text: f.label,
         onclick: () => updateSettings({ format: f.id }),
       }),
+    ),
+    h(
+      'label.format-more',
+      { 'aria-pressed': String(!!other) },
+      h(
+        'select',
+        {
+          'aria-label': 'פורמטים נוספים',
+          onchange: (e) => e.target.value && updateSettings({ format: e.target.value }),
+        },
+        h('option', { value: '', text: 'עוד…', selected: !other }),
+        ...others.map((f) => h('option', { value: f.id, text: `${f.label} · ${f.title}`, selected: f === other })),
+      ),
+      h('span', { 'aria-hidden': 'true', text: other ? other.label : 'עוד' }),
+      icon('chevron-down', 'icon-sm'),
     ),
   );
 }
@@ -312,10 +337,7 @@ function emptyState() {
     h('button.btn', {
       type: 'button',
       text: 'נסה עם הודעה לדוגמה',
-      onclick: () =>
-        setText(
-          'נקודת כינוס: 724021/547439\nתצפית - https://maps.google.com/?q=31.9165215,35.1404938\nמעיין 220333/630626',
-        ),
+      onclick: () => setText(SAMPLE_MESSAGE),
     }),
   );
 }
@@ -357,7 +379,11 @@ async function loadElevation(p, target) {
 }
 
 function pointDetails(p) {
+  // The original UTM, how the point was written, and the chosen format first; the rest folded away.
   const reps = allRepresentations(p);
+  const shown = new Set(['utm', settings.format, reps.find((r) => p.label?.startsWith(r.label))?.id]);
+  const primaryReps = reps.filter((r) => shown.has(r.id));
+  const moreReps = reps.filter((r) => !shown.has(r.id));
   const facts = [];
   const prev = state.points[p.index - 2];
   if (prev) facts.push(['מנקודה ' + prev.index, legText(prev, p)]);
@@ -406,30 +432,12 @@ function pointDetails(p) {
   return h(
     'div.point-details',
     null,
+    repsTable(primaryReps),
     h(
-      'table.reps',
+      'details.reps-more',
       null,
-      h(
-        'tbody',
-        null,
-        ...reps.map((r) =>
-          h(
-            'tr',
-            null,
-            h('th.label', { scope: 'row', text: r.label }),
-            h(
-              'td',
-              null,
-              h('button.rep-value', {
-                type: 'button',
-                title: 'העתק',
-                text: r.value,
-                onclick: async () => toast((await copyText(r.value)) ? `הועתק: ${r.value}` : 'ההעתקה נכשלה'),
-              }),
-            ),
-          ),
-        ),
-      ),
+      h('summary', null, h('span', { text: 'פורמטים נוספים' }), icon('chevron-down', 'icon-sm')),
+      repsTable(moreReps),
     ),
     h(
       'dl.facts',
@@ -488,6 +496,34 @@ function pointDetails(p) {
         },
         icon('trash-2', 'icon-sm'),
         'הסר',
+      ),
+    ),
+  );
+}
+
+function repsTable(reps) {
+  return h(
+    'table.reps',
+    null,
+    h(
+      'tbody',
+      null,
+      ...reps.map((r) =>
+        h(
+          'tr',
+          null,
+          h('th.label', { scope: 'row', text: r.label }),
+          h(
+            'td',
+            null,
+            h('button.rep-value', {
+              type: 'button',
+              title: 'העתק',
+              text: r.value,
+              onclick: async () => toast((await copyText(r.value)) ? `הועתק: ${r.value}` : 'ההעתקה נכשלה'),
+            }),
+          ),
+        ),
       ),
     ),
   );
@@ -598,7 +634,12 @@ function routeItem(r) {
   return h(
     'li.route',
     { 'data-route': r.id },
-    h('div.route-row', null, h('span.route-swatch', { 'aria-hidden': 'true' }), name),
+    h(
+      'div.route-row',
+      null,
+      h('span.route-swatch', { 'aria-hidden': 'true', style: `--swatch: ${routeColor(r)}` }),
+      name,
+    ),
     h('div.route-meta', {
       text: `${formatDistance(routeLength(r.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}`,
     }),
@@ -617,6 +658,12 @@ function routeItem(r) {
           ),
         )
       : null,
+    state.coloringRoute === r.id
+      ? colorSwatches(routeColor(r), (hex) => {
+          state.coloringRoute = null;
+          setRoutes(state.routes.map((x) => (x.id === r.id ? { ...x, color: hex } : x)));
+        })
+      : null,
     h(
       'div.route-actions',
       null,
@@ -629,6 +676,19 @@ function routeItem(r) {
         state.renamingRoute = r.id;
         renderPoints();
         /** @type {HTMLInputElement|null} */ (document.querySelector('.route-name-input'))?.select();
+      }),
+      action(r.directed ? 'בטל כיוון' : 'כיווני', () =>
+        setRoutes(state.routes.map((x) => (x.id === r.id ? { ...x, directed: !r.directed } : x))),
+      ),
+      r.directed
+        ? action('הפוך כיוון', () => {
+            setRoutes(state.routes.map((x) => (x.id === r.id ? { ...x, coords: x.coords.slice().reverse() } : x)));
+            toast(`הכיוון של "${r.name}" התהפך`);
+          })
+        : null,
+      action('צבע', () => {
+        state.coloringRoute = state.coloringRoute === r.id ? null : r.id;
+        renderPoints();
       }),
       action('המשך ציור', () => showOnMap(() => map?.drawRoute(r.id))),
       action('מחק', () => {
@@ -749,23 +809,80 @@ async function copyMessage() {
   toast((await copyText(text)) ? 'ההודעה המומרת הועתקה' : 'ההעתקה נכשלה');
 }
 
-function shareUrl() {
-  const base = location.href.split('#')[0].split('?')[0];
-  return base + encodeShareHash(state.points, state.routes);
+/** The share sheet: choose points and routes, then a link or a file. */
+function openShare() {
+  const format = getFormat(settings.format);
+  openShareSheet({
+    title: state.points[0]?.name && state.points.length === 1 ? state.points[0].name : 'מרשם',
+    points: state.points.map((p) => ({
+      key: p.key,
+      name: `${p.index}. ${p.name}`,
+      value: format.isLink ? '' : format.format(p),
+    })),
+    routes: state.routes.map((r) => ({
+      id: r.id,
+      name: r.name,
+      color: routeColor(r),
+      meta: formatDistance(routeLength(r.coords)),
+    })),
+    onShare: shareSelection,
+  });
 }
 
-async function share() {
-  const text = state.points.length ? convertedText() : state.routes.map((r) => r.name).join(', ');
-  const url = shareUrl();
-  if (navigator.share) {
-    try {
-      await navigator.share({ text: `${text}\n\nמפה: ${url}` });
-      return;
-    } catch (err) {
-      if (err && err.name === 'AbortError') return;
+/**
+ * @param {{ title: string, pointKeys: string[], routeIds: string[], as: 'link'|'kml'|'gpx' }} choice
+ */
+async function shareSelection(choice) {
+  const keys = new Set(choice.pointKeys);
+  const ids = new Set(choice.routeIds);
+  const points = state.points.filter((p) => keys.has(p.key));
+  const routes = state.routes.filter((r) => ids.has(r.id));
+  if (!points.length && !routes.length) return;
+
+  if (choice.as === 'link') {
+    const everything = points.length === state.points.length && routes.length === state.routes.length;
+    const format = getFormat(settings.format);
+    const lines =
+      everything && points.length
+        ? [convertedText()]
+        : [choice.title, ...points.map((p) => `${p.name}\n${format.format(p)}`)];
+    if (routes.length) lines.push(`צירים: ${routes.map((r) => r.name).join(', ')}`);
+    const url = location.href.split('#')[0].split('?')[0] + encodeShareHash(points, routes);
+    const text = `${lines.join('\n\n')}\n\nמפה: ${url}`;
+    closeSheet();
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: choice.title, text });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    toast((await copyText(text)) ? 'המרשם וקישור למפה הועתקו' : 'השיתוף נכשל');
+    return;
+  }
+
+  const exporter = EXPORTERS[choice.as];
+  // The chosen name goes inside the file; the file name stays ASCII (Map_date_time_code), which every
+  // phone, controller and file system accepts.
+  const filename = `${exportName(points.length ? points : routes.flatMap((r) => r.coords.map(([lat, lon]) => ({ lat, lon }))))}.${exporter.extension}`;
+  const content = exporter.build(points, choice.title, routes);
+  closeSheet();
+  // Phones share only some file types: try the file's own type, then plain text, then download it.
+  for (const type of [exporter.mime, 'text/plain']) {
+    const file = new File([content], filename, { type });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: choice.title });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+      break;
     }
   }
-  toast((await copyText(`${text}\n\n${url}`)) ? 'ההודעה וקישור למפה הועתקו' : 'השיתוף נכשל');
+  download(filename, content, exporter.mime);
+  toast(`נשמר ${filename}`);
 }
 
 function exportFile(id) {
@@ -797,20 +914,46 @@ async function importFromFile(file) {
 }
 
 function clearAll() {
+  // The message stays in history, so it can be brought back.
+  if (state.text.trim()) addToHistory(state.text, state.parsed.detections.length);
   state.edits = emptyEdits();
   state.expanded = null;
   state.selected = null;
   setRoutes([]);
   setText('', { fromUser: false });
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-  input.focus();
+  if (composer.open) input.focus();
 }
+
+/** Clears the message, the points and the routes, after asking. */
+function confirmClear() {
+  const parts = [];
+  const n = state.points.length;
+  if (n) parts.push(n === 1 ? 'נקודה אחת' : `${n} נקודות`);
+  if (state.routes.length) parts.push(state.routes.length === 1 ? 'ציר אחד' : `${state.routes.length} צירים`);
+  if (state.text.trim()) parts.push('ההודעה');
+  if (!parts.length) return toast('המסך כבר ריק');
+  openConfirmSheet({
+    title: 'לנקות את המסך?',
+    message: `יימחקו ${parts.join(', ').replace(/, ([^,]*)$/, ' ו$1')}. ההודעה נשמרת בהיסטוריה.`,
+    confirm: 'נקה הכל',
+    onConfirm: () => {
+      clearAll();
+      toast('המסך נוקה');
+    },
+  });
+}
+
+/** The first version's example: three springs, in field UTM. */
+const SAMPLE_MESSAGE = '1 - עין רשאש\n724021/547439\n\n2 - עין סיילון\n716912/549590\n\n3 - עין בובין\n702385/3533182';
 
 const ACTIONS = {
   paste,
   clear: clearAll,
+  clearScreen: confirmClear,
+  sample: () => setText(SAMPLE_MESSAGE),
   copyMessage,
-  share,
+  share: openShare,
   export: () => openExportSheet({ count: state.points.length, routes: state.routes.length, onExport: exportFile }),
   history: () => {
     closeComposer();
@@ -827,6 +970,7 @@ const ACTIONS = {
       onSettings: updateSettings,
       onImport: () => $('fileInput').click(),
       onHistory: () => ACTIONS.history(),
+      onClear: confirmClear,
       onHelp: openHelpSheet,
     }),
   closeSheet,

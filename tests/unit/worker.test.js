@@ -4,6 +4,8 @@ import {
   corsHeaders,
   isAllowedCaller,
   isGovmapTilePath,
+  latestTilePaths,
+  pickLatest,
   nextHop,
   parseShortLink,
   unwrapConsent,
@@ -118,4 +120,22 @@ test('app: a short link that fails or holds no location stays unresolved', async
     }),
     null,
   );
+});
+
+test('latest aerial: 2026 first, then 2025, only for a plain tile address', () => {
+  assert.deepEqual(latestTilePaths('latest/16/39180/26683.jpg'), [
+    'tms/orto2026me/16/39180/26683.jpg',
+    'tms/orto2025me_update/16/39180/26683.jpg',
+  ]);
+  for (const bad of ['latest/16/39180/26683.png', 'latest/../1/2/3.jpg', 'latest/a/1/2.jpg', 'tms/latest/1/2/3.jpg'])
+    assert.equal(latestTilePaths(bad), null, bad);
+});
+
+test('latest aerial: a missing or blurry 2026 tile gives way to 2025', () => {
+  assert.equal(pickLatest(21353, 16544), 0); // sharp 2026
+  assert.equal(pickLatest(13755, 20944), 0); // smaller but real
+  assert.equal(pickLatest(3382, 20403), 1); // a blurry stand-in (measured near Kiryat Shmona)
+  assert.equal(pickLatest(0, 12489), 1); // no 2026 yet (the Arava)
+  assert.equal(pickLatest(5000, 0), 0);
+  assert.equal(pickLatest(0, 0), -1);
 });

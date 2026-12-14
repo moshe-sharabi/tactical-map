@@ -40,6 +40,126 @@ export function closeSheet() {
   if (sheet.open) sheet.close();
 }
 
+/**
+ * Asks before something that can't be undone from the screen.
+ * @param {{ title: string, message: string, confirm: string, onConfirm: () => void }} ctx
+ */
+export function openConfirmSheet(ctx) {
+  openSheet(
+    ctx.title,
+    h('p.confirm-text', { text: ctx.message }),
+    h(
+      'div.confirm-actions',
+      null,
+      h('button.btn.btn-danger', {
+        type: 'button',
+        text: ctx.confirm,
+        onclick: () => {
+          closeSheet();
+          ctx.onConfirm();
+        },
+      }),
+      h('button.btn', { type: 'button', text: 'ביטול', onclick: closeSheet }),
+    ),
+  );
+}
+
+/**
+ * Share a chosen set of points and routes ("מרשם"): as a link that opens exactly them, or as a file.
+ * @param {{ title: string,
+ *   points: Array<{ key: string, name: string, value: string }>,
+ *   routes: Array<{ id: string, name: string, color: string, meta: string }>,
+ *   onShare: (choice: { title: string, pointKeys: string[], routeIds: string[], as: 'link'|'kml'|'gpx' }) => void }} ctx
+ */
+export function openShareSheet(ctx) {
+  const titleInput = h('input', { type: 'text', value: ctx.title, maxlength: 60, 'aria-label': 'שם המרשם' });
+  const boxes = [];
+  const status = h('p.share-status', { role: 'status' });
+  const buttons = [];
+
+  function update() {
+    const n = boxes.filter((b) => b.kind === 'point' && b.input.checked).length;
+    const m = boxes.filter((b) => b.kind === 'route' && b.input.checked).length;
+    const parts = [n ? (n === 1 ? 'נקודה אחת' : `${n} נקודות`) : '', m ? (m === 1 ? 'ציר אחד' : `${m} צירים`) : ''];
+    status.textContent = n || m ? `ישותפו ${parts.filter(Boolean).join(' ו')}` : 'לא נבחר כלום';
+    for (const b of buttons) b.disabled = !n && !m;
+  }
+
+  const item = (kind, id, name, sub, swatch) => {
+    const input = h('input', { type: 'checkbox', checked: true, onchange: update });
+    boxes.push({ kind, id, input });
+    return h(
+      'li',
+      null,
+      h(
+        'label.share-item',
+        null,
+        input,
+        swatch ? h('span.route-swatch', { 'aria-hidden': 'true', style: `--swatch: ${swatch}` }) : h('span'),
+        h('span.share-name', { text: name }),
+        h('span.share-sub', { dir: 'ltr', text: sub }),
+      ),
+    );
+  };
+
+  const group = (label, kind, list) => {
+    if (!list.length) return null;
+    const all = h('button.btn-text', {
+      type: 'button',
+      text: 'הכל / כלום',
+      onclick: () => {
+        const mine = boxes.filter((b) => b.kind === kind);
+        const on = !mine.every((b) => b.input.checked);
+        for (const b of mine) b.input.checked = on;
+        update();
+      },
+    });
+    return h(
+      'section.share-group',
+      null,
+      h('div.share-group-head', null, h('h3', { text: `${label} (${list.length})` }), all),
+      h('ul.share-list', null, ...list),
+    );
+  };
+
+  const act = (as, text, primary) => {
+    const b = h(`button.btn${primary ? '.btn-primary' : ''}`, {
+      type: 'button',
+      onclick: () =>
+        ctx.onShare({
+          title: titleInput.value.trim() || ctx.title,
+          pointKeys: boxes.filter((x) => x.kind === 'point' && x.input.checked).map((x) => x.id),
+          routeIds: boxes.filter((x) => x.kind === 'route' && x.input.checked).map((x) => x.id),
+          as,
+        }),
+    });
+    b.append(icon(as === 'link' ? 'share-2' : 'file-up'), text);
+    buttons.push(b);
+    return b;
+  };
+
+  openSheet(
+    'שיתוף מרשם',
+    h('label.detail-field', null, h('span.field-label', { text: 'שם' }), titleInput),
+    group(
+      'נקודות',
+      'point',
+      ctx.points.map((p) => item('point', p.key, p.name, p.value)),
+    ),
+    group(
+      'צירים',
+      'route',
+      ctx.routes.map((r) => item('route', r.id, r.name, r.meta, r.color)),
+    ),
+    status,
+    h('div.share-actions', null, act('link', 'שתף קישור', true), act('kml', 'קובץ KML'), act('gpx', 'קובץ GPX')),
+    h('p.share-note', {
+      text: 'הקישור פותח את מה שנבחר באתר הזה. קובץ KML שומר גם צבעים וכיוון של צירים, ונטען בחזרה כאן (תפריט > פתיחת קובץ), ב-Google Earth ובאפליקציות ניווט. GPX מתאים למכשירי GPS.',
+    }),
+  );
+  update();
+}
+
 const EXPORT_NOTES = {
   kml: 'Google Earth ומערכות GIS',
   gpx: 'אפליקציות ניווט ומכשירי GPS',
@@ -78,7 +198,7 @@ export function openExportSheet(ctx) {
 }
 
 /**
- * @param {{ settings: object, onSettings: (c: object) => void, onImport: () => void, onHistory: () => void, onHelp: () => void }} ctx
+ * @param {{ settings: object, onSettings: (c: object) => void, onImport: () => void, onHistory: () => void, onClear: () => void, onHelp: () => void }} ctx
  */
 export function openMenuSheet(ctx) {
   const choice = (label, key, options) =>
@@ -131,6 +251,18 @@ export function openMenuSheet(ctx) {
           h('span', { text: 'היסטוריה' }),
           h('span'),
           h('span.sub', { text: 'הודעות שהודבקו קודם במכשיר הזה' }),
+        ),
+      ),
+      h(
+        'li',
+        null,
+        h(
+          'button',
+          { type: 'button', onclick: ctx.onClear },
+          icon('trash-2'),
+          h('span', { text: 'נקה מסך' }),
+          h('span'),
+          h('span.sub', { text: 'מוחק את ההודעה, הנקודות והצירים (אחרי אישור)' }),
         ),
       ),
       h(
