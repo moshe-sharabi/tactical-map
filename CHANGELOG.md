@@ -3,6 +3,23 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.0]
+
+### Added
+
+- Routes: draw on the map by tapping vertices or freehand with a finger or mouse, with undo. Length and every
+  leg's distance and bearing on the map and in the list; rename, continue and delete. Routes are kept between
+  visits, travel in share links, export to and import from KML, GPX and GeoJSON, and appear in the map image.
+- Short links (`maps.app.goo.gl` and the like) open automatically through the site's Cloudflare Worker.
+- GovMap maps through the Worker: the 2025 aerial photo, the 2026 streets map and the 1:25,000 topographic map
+  in the main menu; aerials from 2003 to 2026, infrared, English streets, the 1935 map and a labels overlay
+  under "more maps".
+
+### Fixed
+
+- Marking the map image area by dragging a finger did not work on phones.
+- The 1:25,000 map (tiles from zoom 14) shows a stand-in map and a "zoom in" note when zoomed out.
+
 ## [2.1.0]
 
 ### Added
