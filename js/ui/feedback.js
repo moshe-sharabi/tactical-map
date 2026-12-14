@@ -1,5 +1,6 @@
 /** Toasts, clipboard and downloads. */
 import { $ } from './dom.js';
+import { tr } from '../i18n/i18n.js';
 
 let toastTimer = 0;
 
@@ -11,13 +12,13 @@ let toastTimer = 0;
  */
 export function toast(message, action) {
   const el = $('toast');
-  el.replaceChildren(message);
+  el.replaceChildren(tr(message));
   el.classList.toggle('has-action', !!action);
   if (action) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'toast-action';
-    button.textContent = action.label;
+    button.textContent = tr(action.label);
     button.onclick = () => {
       el.classList.remove('is-visible', 'has-action');
       clearTimeout(toastTimer);

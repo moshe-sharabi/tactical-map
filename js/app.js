@@ -26,6 +26,8 @@ import {
   simplify,
 } from './core/route.js';
 import { colorSwatches } from './ui/route-draw.js';
+import { getLang, joinAnd, plural, setLang, t, translateDom } from './i18n/i18n.js';
+import EN from './i18n/en.js';
 import { formatDistance, inverse, toMils } from './geo/measure.js';
 import { $, coord, h, icon } from './ui/dom.js';
 import { copyText, download, toast } from './ui/feedback.js';
@@ -49,6 +51,8 @@ import { addToHistory, loadSession, loadSettings, saveSession, saveSettings } fr
 /* ================================== state ================================= */
 
 const settings = loadSettings();
+// Before anything renders: every string from here on is in the chosen language.
+setLang(settings.lang, EN);
 
 const state = {
   text: '',
@@ -95,7 +99,7 @@ function applyTheme() {
   const btn = $('themeBtn');
   if (btn) {
     btn.replaceChildren(icon(THEME_ICONS[theme]));
-    btn.title = `ערכת תצוגה: ${THEME_NAMES[theme]}`;
+    btn.title = t('ערכת תצוגה: {name}', { name: t(THEME_NAMES[theme]) });
   }
   document
     .querySelector('meta[name="theme-color"]')
@@ -108,6 +112,8 @@ prefersDark.addEventListener('change', () => settings.theme === 'auto' && applyT
 function updateSettings(changes) {
   Object.assign(settings, changes);
   saveSettings(settings);
+  // A new language: the simplest way to redraw every string, static and drawn, is a fresh start.
+  if ('lang' in changes) return location.reload();
   if ('theme' in changes) applyTheme();
   if ('mode' in changes || 'format' in changes) renderMessage();
   if ('format' in changes) {
@@ -226,22 +232,20 @@ function renderStatus() {
   const status = $('status');
   status.replaceChildren();
   const r = state.routes.length;
-  const routesText = r ? (r === 1 ? 'ציר אחד' : `${r} צירים`) : '';
+  const routesText = r ? plural(r, 'ציר אחד', '{n} צירים') : '';
   if (n) {
-    status.append(h('strong', { text: n === 1 ? 'נקודה אחת' : `${n} נקודות` }));
+    status.append(h('strong', { text: plural(n, 'נקודה אחת', '{n} נקודות') }));
     if (r) status.append(` · ${routesText}`);
-    if (polygons.size) status.append(` · בראשית ${[...polygons].join(', ')}`);
+    if (polygons.size) status.append(` · ${t('בראשית {list}', { list: [...polygons].join(', ') })}`);
   } else if (r && !state.text.trim()) {
     status.append(h('strong', { text: routesText }));
   } else if (state.text.trim()) {
     const opening = state.parsed.unresolved.some((u) => shortLinks.get(u.raw) === 'pending');
-    status.textContent = opening
-      ? 'פותח קישור מקוצר…'
-      : state.parsed.unresolved.length
-        ? 'קישור מקוצר'
-        : 'לא זוהו נ.צ.';
+    status.textContent = t(
+      opening ? 'פותח קישור מקוצר…' : state.parsed.unresolved.length ? 'קישור מקוצר' : 'לא זוהו נ.צ.',
+    );
   } else {
-    status.textContent = 'הדבק הודעה או נעץ נקודה במפה';
+    status.textContent = t('הדבק הודעה או נעץ נקודה במפה');
   }
   const anything = !!state.text || state.edits.extra.length > 0 || state.routes.length > 0;
   $('clearBtn').hidden = !anything;
@@ -252,7 +256,7 @@ function renderStatus() {
 /** The search bar shows the start of the message, or what to do. */
 function renderCompose() {
   const first = state.text.trim().split('\n')[0];
-  $('composeText').textContent = first || 'הדבק נ.צ., הודעה או קישור';
+  $('composeText').textContent = first || t('הדבק נ.צ., הודעה או קישור');
   $('composeBtn').classList.toggle('has-text', !!first);
 }
 
@@ -281,7 +285,7 @@ function renderFormats() {
           onchange: (e) => e.target.value && updateSettings({ format: e.target.value }),
         },
         h('option', { value: '', text: 'עוד…', selected: !other }),
-        ...others.map((f) => h('option', { value: f.id, text: `${f.label} · ${f.title}`, selected: f === other })),
+        ...others.map((f) => h('option', { value: f.id, text: `${f.label} · ${t(f.title)}`, selected: f === other })),
       ),
       h('span', { 'aria-hidden': 'true', text: other ? other.label : 'עוד' }),
       icon('chevron-down', 'icon-sm'),
@@ -350,14 +354,14 @@ function emptyState() {
     h('button.btn', {
       type: 'button',
       text: 'נסה עם הודעה לדוגמה',
-      onclick: () => setText(SAMPLE_MESSAGE),
+      onclick: () => setText(sampleMessage()),
     }),
   );
 }
 
 function metaLine(p) {
   const items = [h('span', { text: p.label })];
-  if (p.polygons.length) items.push(h('span', { text: `בראשית ${p.polygons.join(', ')}` }));
+  if (p.polygons.length) items.push(h('span', { text: t('בראשית {list}', { list: p.polygons.join(', ') }) }));
   if (p.swapped) items.push(h('span', { text: 'סדר הפוך' }));
   if (p.moved) items.push(h('span', { text: 'הוזז במפה' }));
   if (p.outside && !p.moved) items.push(h('span.warn', { text: 'מחוץ לישראל, בדוק' }));
@@ -365,12 +369,12 @@ function metaLine(p) {
 }
 
 function bearingText(deg) {
-  return settings.angle === 'mils' ? `${Math.round(toMils(deg))} מיל׳` : `${Math.round(deg)}°`;
+  return settings.angle === 'mils' ? t('{n} מיל׳', { n: Math.round(toMils(deg)) }) : `${Math.round(deg)}°`;
 }
 
 function legText(from, to) {
   const { distance, bearing } = inverse(from, to);
-  return `${formatDistance(distance)} · כיוון ${bearingText(bearing)}`;
+  return `${formatDistance(distance)} · ${t('כיוון {b}', { b: bearingText(bearing) })}`;
 }
 
 async function loadElevation(p, target) {
@@ -383,11 +387,11 @@ async function loadElevation(p, target) {
   try {
     const res = await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${p.lat}&longitude=${p.lon}`);
     const data = await res.json();
-    const value = `${Math.round(data.elevation[0])} מ׳ (±30 מ׳)`;
+    const value = t('{n} מ׳ (±30 מ׳)', { n: Math.round(data.elevation[0]) });
     state.elevations.set(cacheKey, value);
     target.textContent = value;
   } catch {
-    target.textContent = 'לא זמין (צריך חיבור לאינטרנט)';
+    target.textContent = t('לא זמין (צריך חיבור לאינטרנט)');
   }
 }
 
@@ -399,7 +403,7 @@ function pointDetails(p) {
   const moreReps = reps.filter((r) => !shown.has(r.id));
   const facts = [];
   const prev = state.points[p.index - 2];
-  if (prev) facts.push(['מנקודה ' + prev.index, legText(prev, p)]);
+  if (prev) facts.push([t('מנקודה {n}', { n: prev.index }), legText(prev, p)]);
   if (state.me) facts.push(['ממני', legText(state.me, p)]);
   const elevation = h('dd', { text: '…' });
   loadElevation(p, elevation);
@@ -435,7 +439,7 @@ function pointDetails(p) {
               h('option', {
                 value: String(i),
                 selected: i === p.choice,
-                text: `${it.label}${it.swapped ? ' (סדר הפוך)' : ''} · ${it.lat.toFixed(4)}, ${it.lon.toFixed(4)}`,
+                text: `${t(it.label)}${it.swapped ? t(' (סדר הפוך)') : ''} · ${it.lat.toFixed(4)}, ${it.lon.toFixed(4)}`,
               }),
             ),
           ),
@@ -536,7 +540,7 @@ function repsTable(reps) {
               type: 'button',
               title: 'העתק',
               text: r.value,
-              onclick: async () => toast((await copyText(r.value)) ? `הועתק: ${r.value}` : 'ההעתקה נכשלה'),
+              onclick: async () => toast((await copyText(r.value)) ? t('הועתק: {v}', { v: r.value }) : 'ההעתקה נכשלה'),
             }),
           ),
         ),
@@ -599,11 +603,11 @@ function renderPoints() {
           'button.btn.btn-quiet.btn-icon.point-copy',
           {
             type: 'button',
-            'aria-label': `העתק ${value}`,
+            'aria-label': t('העתק {v}', { v: value }),
             title: 'העתק',
             onclick: async (e) => {
               e.stopPropagation();
-              toast((await copyText(value)) ? `הועתק: ${value}` : 'ההעתקה נכשלה');
+              toast((await copyText(value)) ? t('הועתק: {v}', { v: value }) : 'ההעתקה נכשלה');
             },
           },
           icon('copy'),
@@ -612,7 +616,7 @@ function renderPoints() {
           'button.btn.btn-quiet.btn-icon.point-remove',
           {
             type: 'button',
-            'aria-label': `הסר את ${p.name}`,
+            'aria-label': t('הסר את {name}', { name: p.name }),
             title: 'הסר',
             onclick: (e) => {
               e.stopPropagation();
@@ -650,7 +654,7 @@ function startNav(begin) {
 /** Keeps a recorded track as a directed route, named by the time it ended. */
 function keepTrack(coords, restored = false) {
   const time = new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-  const name = restored ? `מסלול מוקלט (שוחזר)` : `מסלול ${time}`;
+  const name = restored ? t('מסלול מוקלט (שוחזר)') : t('מסלול {time}', { time });
   addRoutes(
     sanitizeRoutes([
       {
@@ -662,7 +666,7 @@ function keepTrack(coords, restored = false) {
       },
     ]),
   );
-  toast(restored ? `מסלול שהוקלט קודם נשמר כ"${name}"` : `"${name}" נשמר בצירים`);
+  toast(restored ? t('מסלול שהוקלט קודם נשמר כ"{name}"', { name }) : t('"{name}" נשמר בצירים', { name }));
 }
 
 function routeItem(r) {
@@ -692,7 +696,7 @@ function routeItem(r) {
           {
             type: 'button',
             title: 'שנה שם',
-            'aria-label': `${r.name}, שנה שם`,
+            'aria-label': t('{name}, שנה שם', { name: r.name }),
             onclick: () => {
               state.renamingRoute = r.id;
               renderPoints();
@@ -714,15 +718,15 @@ function routeItem(r) {
         'button.btn.btn-quiet.btn-icon.route-delete',
         {
           type: 'button',
-          'aria-label': `מחק את ${r.name}`,
+          'aria-label': t('מחק את {name}', { name: r.name }),
           title: 'מחק',
-          onclick: () => undoable(`"${r.name}" נמחק`, () => setRoutes(state.routes.filter((x) => x.id !== r.id))),
+          onclick: () => undoable(t('"{name}" נמחק', { name: r.name }), () => setRoutes(state.routes.filter((x) => x.id !== r.id))),
         },
         icon('trash-2'),
       ),
     ),
     h('div.route-meta', {
-      text: `${formatDistance(routeLength(r.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}`,
+      text: `${formatDistance(routeLength(r.coords))} · ${plural(legs.length, 'מקטע אחד', '{n} מקטעים')}`,
     }),
     open
       ? h(
@@ -760,7 +764,7 @@ function routeItem(r) {
       r.directed
         ? action('הפוך כיוון', 'arrow-left-right', () => {
             setRoutes(state.routes.map((x) => (x.id === r.id ? { ...x, coords: x.coords.slice().reverse() } : x)));
-            toast(`הכיוון של "${r.name}" התהפך`);
+            toast(t('הכיוון של "{name}" התהפך', { name: r.name }));
           })
         : null,
       action('צבע', 'palette', () => {
@@ -785,7 +789,7 @@ function pointName(p) {
       {
         type: 'button',
         title: 'שנה שם',
-        'aria-label': `${p.name}, שנה שם`,
+        'aria-label': t('{name}, שנה שם', { name: p.name }),
         onclick: (e) => {
           e.stopPropagation();
           state.renamingPoint = p.key;
@@ -915,7 +919,7 @@ async function paste() {
     setText(text);
     if (!state.points.length && !state.parsed.unresolved.length) toast('לא זוהו נ.צ. בטקסט שהודבק');
     else if (state.points.length)
-      toast(state.points.length === 1 ? 'נמצאה נקודה אחת' : `נמצאו ${state.points.length} נקודות`);
+      toast(plural(state.points.length, 'נמצאה נקודה אחת', 'נמצאו {n} נקודות'));
   } catch {
     openComposer();
     toast('אין גישה ללוח. לחיצה ארוכה בתיבה ואז "הדבק".');
@@ -931,7 +935,7 @@ async function copyMessage() {
 function openShare() {
   const format = getFormat(settings.format);
   openShareSheet({
-    title: state.points[0]?.name && state.points.length === 1 ? state.points[0].name : 'מרשם',
+    title: state.points[0]?.name && state.points.length === 1 ? state.points[0].name : t('מרשם'),
     points: state.points.map((p) => ({
       key: p.key,
       name: `${p.index}. ${p.name}`,
@@ -964,9 +968,9 @@ async function shareSelection(choice) {
       everything && points.length
         ? [convertedText()]
         : [choice.title, ...points.map((p) => `${p.name}\n${format.format(p)}`)];
-    if (routes.length) lines.push(`צירים: ${routes.map((r) => r.name).join(', ')}`);
+    if (routes.length) lines.push(t('צירים: {list}', { list: routes.map((r) => r.name).join(', ') }));
     const url = location.href.split('#')[0].split('?')[0] + encodeShareHash(points, routes);
-    const text = `${lines.join('\n\n')}\n\nמפה: ${url}`;
+    const text = `${lines.join('\n\n')}\n\n${t('מפה: {url}', { url })}`;
     closeSheet();
     if (navigator.share) {
       try {
@@ -1000,7 +1004,7 @@ async function shareSelection(choice) {
     }
   }
   download(filename, content, exporter.mime);
-  toast(`נשמר ${filename}`);
+  toast(t('נשמר {file}', { file: filename }));
 }
 
 function exportFile(id) {
@@ -1008,7 +1012,7 @@ function exportFile(id) {
   const name = exportName(state.points);
   download(`${name}.${exporter.extension}`, exporter.build(state.points, name, state.routes), exporter.mime);
   closeSheet();
-  toast(`נשמר ${name}.${exporter.extension}`);
+  toast(t('נשמר {file}', { file: `${name}.${exporter.extension}` }));
 }
 
 async function importFromFile(file) {
@@ -1023,8 +1027,11 @@ async function importFromFile(file) {
     if (points.length) addExtra(points, 'file');
     if (routes.length) addRoutes(routes);
     closeSheet();
-    const parts = [points.length ? `${points.length} נקודות` : '', routes.length ? `${routes.length} צירים` : ''];
-    toast(`נטענו ${parts.filter(Boolean).join(' ו')} מ-${file.name}`);
+    const parts = [
+      points.length ? plural(points.length, 'נקודה אחת', '{n} נקודות') : '',
+      routes.length ? plural(routes.length, 'ציר אחד', '{n} צירים') : '',
+    ];
+    toast(t('נטענו {what} מ-{file}', { what: joinAnd(parts), file: file.name }));
     if (!points.length) map?.fit();
   } catch (err) {
     toast(err instanceof Error ? err.message : 'הקובץ לא נקרא');
@@ -1056,7 +1063,7 @@ function undoable(message, change) {
 
 /** Removes a point from the list (the message itself is untouched). */
 function removePoint(p) {
-  undoable(`"${p.name}" הוסרה`, () => {
+  undoable(t('"{name}" הוסרה', { name: p.name }), () => {
     if (state.expanded === p.key) state.expanded = null;
     edit((ed) => ed.hidden.push(p.key));
   });
@@ -1078,26 +1085,30 @@ function clearAll() {
 function confirmClear() {
   const parts = [];
   const n = state.points.length;
-  if (n) parts.push(n === 1 ? 'נקודה אחת' : `${n} נקודות`);
-  if (state.routes.length) parts.push(state.routes.length === 1 ? 'ציר אחד' : `${state.routes.length} צירים`);
-  if (state.text.trim()) parts.push('ההודעה');
+  if (n) parts.push(plural(n, 'נקודה אחת', '{n} נקודות'));
+  if (state.routes.length) parts.push(plural(state.routes.length, 'ציר אחד', '{n} צירים'));
+  if (state.text.trim()) parts.push(t('ההודעה'));
   if (!parts.length) return toast('המסך כבר ריק');
   openConfirmSheet({
     title: 'לנקות את המסך?',
-    message: `יימחקו ${parts.join(', ').replace(/, ([^,]*)$/, ' ו$1')}. ההודעה נשמרת בהיסטוריה.`,
+    message: t('יימחקו {what}. ההודעה נשמרת בהיסטוריה.', { what: joinAnd(parts) }),
     confirm: 'נקה הכל',
     onConfirm: () => undoable('המסך נוקה', clearAll),
   });
 }
 
-/** The first version's example: three springs, in field UTM. */
-const SAMPLE_MESSAGE = '1 - עין רשאש\n724021/547439\n\n2 - עין סיילון\n716912/549590\n\n3 - עין בובין\n702385/3533182';
+/** The first version's example: three springs, in field UTM (names in the interface language). */
+const SAMPLE_MESSAGE = {
+  he: '1 - עין רשאש\n724021/547439\n\n2 - עין סיילון\n716912/549590\n\n3 - עין בובין\n702385/3533182',
+  en: '1 - Ein Rashash\n724021/547439\n\n2 - Ein Sailun\n716912/549590\n\n3 - Ein Bubin\n702385/3533182',
+};
+const sampleMessage = () => SAMPLE_MESSAGE[getLang()];
 
 const ACTIONS = {
   paste,
   clear: clearAll,
   clearScreen: confirmClear,
-  sample: () => setText(SAMPLE_MESSAGE),
+  sample: () => setText(sampleMessage()),
   copyMessage,
   share: openShare,
   export: () => openExportSheet({ count: state.points.length, routes: state.routes.length, onExport: exportFile }),
@@ -1108,7 +1119,7 @@ const ACTIONS = {
   theme: () => {
     const next = THEME_ORDER[(THEME_ORDER.indexOf(resolvedTheme()) + 1) % THEME_ORDER.length];
     updateSettings({ theme: next });
-    toast(`תצוגה ${THEME_NAMES[next]}`);
+    toast(t('תצוגה {name}', { name: t(THEME_NAMES[next]) }));
   },
   menu: () =>
     openMenuSheet({
@@ -1149,7 +1160,7 @@ function initMap() {
       document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'start' });
     },
     describe: (p) => getFormat(settings.format).format(p),
-    onCopy: async (value) => toast((await copyText(value)) ? `הועתק: ${value}` : 'ההעתקה נכשלה'),
+    onCopy: async (value) => toast((await copyText(value)) ? t('הועתק: {v}', { v: value }) : 'ההעתקה נכשלה'),
     onMove: (key, lat, lon) => {
       edit((ed) => (ed.overrides[key] = { ...ed.overrides[key], lat, lon }));
       toast('המיקום עודכן');
@@ -1170,11 +1181,11 @@ function initMap() {
       });
     },
     onAdd: (lat, lon) => {
-      const [added] = addExtra([{ name: `נקודה ${state.points.length + 1}`, lat, lon }], 'map');
+      const [added] = addExtra([{ name: t('נקודה {n}', { n: state.points.length + 1 }), lat, lon }], 'map');
       state.selected = added.key;
       renderPoints();
       renderMap(false);
-      toast(`"${state.points.find((p) => p.key === added.key)?.name || 'נקודה'}" נוספה`);
+      toast(t('"{name}" נוספה', { name: state.points.find((p) => p.key === added.key)?.name || t('נקודה') }));
     },
     onLocate: (me) => {
       state.me = me;
@@ -1183,7 +1194,7 @@ function initMap() {
     onRoutes: (routes) => {
       const added = routes.length > state.routes.length;
       setRoutes(routes);
-      if (added) toast(`"${routes.at(-1).name}" נשמר`);
+      if (added) toast(t('"{name}" נשמר', { name: routes.at(-1).name }));
     },
     notify: toast,
   });
@@ -1260,7 +1271,7 @@ function movePoint(from, to) {
         to,
       )),
   );
-  toast(`"${moved.name}" עברה למקום ${to + 1}`);
+  toast(t('"{name}" עברה למקום {n}', { name: moved.name, n: to + 1 }));
 }
 
 function readIncoming() {
@@ -1288,6 +1299,10 @@ function openShared({ points, routes }) {
 }
 
 function init() {
+  document.documentElement.lang = getLang();
+  document.documentElement.dir = getLang() === 'he' ? 'rtl' : 'ltr';
+  document.title = t('ממיר נ.צ.');
+  translateDom(document.body);
   applyTheme();
   renderFormats();
   initMap();

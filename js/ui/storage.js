@@ -5,6 +5,7 @@ const HISTORY_LIMIT = 15;
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: 'auto', // auto | light | dark | night
+  lang: 'he', // he | en: interface language
   format: 'utm',
   mode: 'replace', // replace | append
   angle: 'deg', // deg | mils
