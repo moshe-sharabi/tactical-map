@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.4.1]
+
+### Fixed
+
+- The share sheet showed "null" under the name when there were no points to choose (only routes).
+
 ## [3.4.0]
 
 ### Added

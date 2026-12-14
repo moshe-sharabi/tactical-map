@@ -27,7 +27,8 @@ export function openSheet(title, ...body) {
     sheet.addEventListener('close', settleClose);
   }
   $('sheetTitle').textContent = tr(title);
-  $('sheetBody').replaceChildren(...body);
+  // A part left out (null, e.g. the points group when there are none) is skipped, not shown as "null".
+  $('sheetBody').replaceChildren(...body.filter((part) => part != null && part !== false));
   if (!sheet.open) sheet.showModal();
 }
 
