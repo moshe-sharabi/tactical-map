@@ -366,7 +366,7 @@ test('zoom stops two levels past the map’s real tiles, with a digital zoom not
   await openMap(page);
   await page.locator('[data-map="layers"]').click();
   await page.locator('#layersPanel details.layers-more summary').click();
-  await page.locator('#layersPanel').getByText('מפת רחובות (גרסה ישירה) · Govmap').click();
+  await page.locator('#layersPanel').getByText('מפת רחובות קלה · Govmap').click();
   await page.keyboard.press('Escape');
   const zoomIn = page.locator('[data-map="zoomIn"]');
   for (let i = 0; i < 12 && !(await zoomIn.isDisabled()); i++) {

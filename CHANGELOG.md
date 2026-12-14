@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [3.3.3]
 
+### Changed
+
+- Map names and notes in the layers panel describe the map, not how it is served: the direct streets map is
+  now "מפת רחובות קלה", and notes about the relay server and the 2026/2025 mix moved to the README.
+
 ### Fixed
 
 - A press anywhere outside a route's open colours closes them, and still does what it pressed.
