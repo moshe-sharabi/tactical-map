@@ -114,7 +114,6 @@ export const BASE_SOURCES = [
   govmap('govmap-latest', 'תצלום אוויר עדכני', 'latest', 'jpg', {
     group: 'main',
     maxNativeZoom: 20,
-    note: '2026, ו-2025 איפה שעוד אין 2026 חד',
   }),
   govmap('govmap', 'מפת רחובות', 'backgroundMaps/streets_and_buildings_6_2026', 'png', {
     group: 'main',
@@ -214,13 +213,13 @@ export const BASE_SOURCES = [
   govmap('govmap-2026', 'תצלום אוויר 2026', 'tms/orto2026me', 'jpg', {
     group: 'more',
     maxNativeZoom: 20,
-    note: 'בלבד: בדרום עוד אין, ובחלק מהצפון מטושטש',
+    note: 'חלק מהארץ',
   }),
   govmap('govmap-ortho', 'תצלום אוויר 2025', 'tms/orto2025me_update', 'jpg', {
     group: 'more',
     maxNativeZoom: 20,
     minNativeZoom: 8,
-    note: 'כל הארץ, חד',
+    note: 'כל הארץ',
   }),
   govmap('govmap-cir', 'תצלום אינפרא-אדום 2025', 'tms/orto2025me_cir', 'jpg', {
     group: 'more',
@@ -268,7 +267,7 @@ export const BASE_SOURCES = [
   }),
   {
     id: 'govmap-lite',
-    name: 'מפת רחובות (גרסה ישירה)',
+    name: 'מפת רחובות קלה',
     provider: 'Govmap',
     group: 'more',
     scheme: 'xyz',
@@ -278,7 +277,7 @@ export const BASE_SOURCES = [
     bounds: ISRAEL_TILE_BOUNDS,
     bytesPerPixel: [0.15, 1.1],
     attribution: GOVMAP_ATTRIBUTION,
-    note: 'עד זום 15, בלי שרת הביניים',
+    note: 'פחות פרטים, נטענת מהר',
   },
 ];
 

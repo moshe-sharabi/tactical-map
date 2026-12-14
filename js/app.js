@@ -1342,6 +1342,22 @@ function init() {
     const target = e.target.closest('[data-action]');
     if (target && ACTIONS[target.dataset.action]) ACTIONS[target.dataset.action]();
   });
+  // A press anywhere but the open colours (or the mark that opened them) closes them. Only those
+  // elements are removed, not the whole list, so the press still lands on what it pressed.
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (
+        !state.coloringRoute ||
+        /** @type {Element} */ (e.target).closest?.('li.route .color-swatches, .route-swatch-btn')
+      )
+        return;
+      state.coloringRoute = null;
+      document.querySelectorAll('li.route .color-swatches').forEach((el) => el.remove());
+      document.querySelectorAll('.route-swatch-btn').forEach((el) => el.setAttribute('aria-expanded', 'false'));
+    },
+    true,
+  );
 
   const sheet = $('sheet');
   sheet.addEventListener('click', (e) => e.target === sheet && closeSheet());

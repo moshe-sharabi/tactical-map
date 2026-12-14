@@ -76,7 +76,8 @@ requests are map tiles and, when a point is expanded, its elevation.
 All sources are in `js/core/layers.js`, each with the zoom range that has real tiles across Israel (measured).
 Most load straight from the providers, which also allow drawing their tiles into the exported image (CORS).
 GovMap's basemaps return an empty tile unless the request comes from govmap.gov.il, which a web page cannot
-claim, so they load through the Worker below, which adds that header (as apps such as OruxMaps do). A map whose
+claim, so they load through the Worker below, which adds that header (as apps such as OruxMaps do). The light
+streets map ("מפת רחובות קלה") is GovMap's public CDN, loaded directly without the Worker, up to zoom 15. A map whose
 tiles start at a deeper zoom (the 1:25,000 map starts at 14) shows a stand-in map when zoomed further out.
 
 ### Cloudflare Worker

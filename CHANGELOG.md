@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.3]
+
+### Changed
+
+- Map names and notes in the layers panel describe the map, not how it is served: the direct streets map is
+  now "מפת רחובות קלה", and notes about the relay server and the 2026/2025 mix moved to the README.
+
+### Fixed
+
+- A press anywhere outside a route's open colours closes them, and still does what it pressed.
+- Only a route's name and its pencil start a rename, not the empty row up to the delete button.
+- A point's delete button sits beside its copy button again, instead of on a line of its own.
+
 ## [3.3.2]
 
 ### Changed
