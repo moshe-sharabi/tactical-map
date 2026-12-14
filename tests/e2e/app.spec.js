@@ -1189,6 +1189,7 @@ test('in English, the share, export and layer screens have no Hebrew left', asyn
 
   await page.locator('[data-action="share"]').first().click();
   await expect(page.locator('#sheet')).toContainText('Share link');
+  await expect(page.locator('#sheet')).not.toContainText('null');
   expect(await visibleHebrew(page)).toEqual([]);
   await page.keyboard.press('Escape');
 
@@ -1201,4 +1202,12 @@ test('in English, the share, export and layer screens have no Hebrew left', asyn
   await page.locator('[data-map="layers"]').click();
   await expect(page.locator('#layersPanel')).toContainText('Base map');
   expect(await visibleHebrew(page)).toEqual([]);
+});
+
+test('sharing only a route shows no empty points group', async ({ page }) => {
+  await page.goto('/#r=' + encodeURIComponent('דרך') + '~' + encodeURIComponent('_p~iF~ps|U_ulLnnqC') + '!2');
+  await expect(page.locator('li.route')).toHaveCount(1);
+  await page.locator('[data-action="share"]').first().click();
+  await expect(page.locator('#sheet')).toContainText('ישותפו ציר אחד');
+  await expect(page.locator('#sheetBody')).not.toContainText('null');
 });
