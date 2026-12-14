@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 - A press anywhere outside a route's open colours closes them, and still does what it pressed.
 - Only a route's name and its pencil start a rename, not the empty row up to the delete button.
+- A point's delete button sits beside its copy button again, instead of on a line of its own.
 
 ## [3.3.2]
 
