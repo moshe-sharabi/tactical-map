@@ -1190,5 +1190,5 @@ a.btn-text { white-space: normal; overflow-wrap: anywhere; }
 .route-action .icon { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
 .route-action:hover { background: var(--surface-2); }
 .route-action:active { background: var(--line); }
-.route-action.is-danger,
-.route-action.is-danger .icon { color: var(--danger); }
+.route-delete { flex: none; margin: -10px -8px -10px 0; color: var(--ink-2); }
+.route-delete:hover { color: var(--danger); }

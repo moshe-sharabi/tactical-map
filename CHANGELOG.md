@@ -18,7 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Changed
 
 - The navigation panel is about half as tall.
-- A route's actions are an even grid of buttons, each with a small icon; other secondary actions (in the
+- A route's actions are an even grid of buttons, each with a small icon, and its delete button is an icon by
+  its name; other secondary actions (in the
   map's boxes) are framed buttons instead of underlined text.
 
 ### Fixed

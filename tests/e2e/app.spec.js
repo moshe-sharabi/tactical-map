@@ -1117,7 +1117,7 @@ test('tap a route’s name to rename it; its actions are buttons', async ({ page
   await field.fill('דרך חדשה');
   await field.press('Enter');
   await expect(page.locator('li.route .route-name')).toHaveText('דרך חדשה');
-  await page.locator('li.route').getByRole('button', { name: 'מחק' }).click();
+  await page.locator('li.route').getByRole('button', { name: 'מחק את' }).click();
   await expect(page.locator('li.route')).toHaveCount(0);
   await page.locator('#toast').getByRole('button', { name: 'בטל' }).click();
   await expect(page.locator('li.route .route-name')).toHaveText('דרך חדשה');

@@ -668,8 +668,8 @@ function keepTrack(coords, restored = false) {
 function routeItem(r) {
   const legs = routeLegs(r.coords);
   const open = state.openRoute === r.id;
-  const action = (text, iconName, onclick, cls = '') =>
-    h(`button.route-action${cls}`, { type: 'button', onclick }, icon(iconName, 'icon-sm'), h('span', { text }));
+  const action = (text, iconName, onclick) =>
+    h('button.route-action', { type: 'button', onclick }, icon(iconName, 'icon-sm'), h('span', { text }));
   const name =
     state.renamingRoute === r.id
       ? h('input.route-name-input', {
@@ -705,6 +705,16 @@ function routeItem(r) {
       null,
       h('span.route-swatch', { 'aria-hidden': 'true', style: `--swatch: ${routeColor(r)}` }),
       name,
+      h(
+        'button.btn.btn-quiet.btn-icon.route-delete',
+        {
+          type: 'button',
+          'aria-label': `מחק את ${r.name}`,
+          title: 'מחק',
+          onclick: () => undoable(`"${r.name}" נמחק`, () => setRoutes(state.routes.filter((x) => x.id !== r.id))),
+        },
+        icon('trash-2'),
+      ),
     ),
     h('div.route-meta', {
       text: `${formatDistance(routeLength(r.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}`,
@@ -758,12 +768,6 @@ function routeItem(r) {
         renderPoints();
       }),
       action('המשך ציור', 'spline', () => showOnMap(() => map?.drawRoute(r.id))),
-      action(
-        'מחק',
-        'trash-2',
-        () => undoable(`"${r.name}" נמחק`, () => setRoutes(state.routes.filter((x) => x.id !== r.id))),
-        '.is-danger',
-      ),
     ),
   );
 }
