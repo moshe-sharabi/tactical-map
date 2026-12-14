@@ -3,6 +3,27 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.1.0]
+
+### Added
+
+- Routes: name a route, pick one of eight colours and mark it directed (arrows along it) right in the drawing
+  box. In the list: recolour, make directed and reverse. Colour and direction travel in share links, KML and
+  GeoJSON, and show in the map image.
+- Share a chosen set: name it, tick the points and routes, and send it as a link or as a KML or GPX file that
+  opens later through "open file".
+- Clear the screen in one tap, after a confirmation (the message stays in history).
+- The original sample message (three springs) is back, one tap away in the composer.
+- Overlays: mountain bike and cycling trails, roads and names from Google and Esri, boundaries and place names,
+  and hillshade, all listed under "layers". A UTM or ITM coordinate grid on the map, with its values.
+
+### Changed
+
+- The main aerial photo is GovMap's latest: 2026, and 2025 tile by tile where 2026 is missing (the far south)
+  or blurry. The 2025 photo is under "more maps".
+- UTM and Google stay as buttons; the other formats moved to a list. Point details show UTM, the chosen format
+  and the source format, with the rest folded away.
+
 ## [3.0.0]
 
 ### Changed

@@ -33,27 +33,35 @@ requests are map tiles and, when a point is expanded, its elevation.
 - **Reorder points** by dragging their handle (finger or mouse) or with "move up / down" in the details.
   The order carries into the list, the map numbers, the route line, exports and share links.
 - **Converts** every point, or the whole message in place, to UTM, ITM, WGS84, DMS, MGRS, a Google Maps link
-  or a Waze link, either replacing the original coordinates or showing both.
+  or a Waze link, either replacing the original coordinates or showing both. UTM and Google are one tap away;
+  the rest are in a list.
 - **Names** each point from the text around it (`נקודת כינוס: 724021/547439` → "נקודת כינוס").
-- **Point details:** every representation with one-tap copy, elevation, distance and bearing from the previous
+- **Point details:** UTM, the chosen format and the source format with one-tap copy (the rest folded away), elevation, distance and bearing from the previous
   point and from your location (degrees or mils), links to Google Maps, Waze, Apple Maps and Govmap,
   rename, and remove.
-- **Map:** a short list of main maps (Google satellite and hybrid, Bing, Esri, and from GovMap the 2025 aerial
+- **Map:** a short list of main maps (Google satellite and hybrid, Bing, Esri, and from GovMap the latest aerial
   photo, the 2026 streets map and the 1:25,000 topographic map) with more behind "more maps" (GovMap aerials
   from 2003 to 2026, infrared, English streets and the 1935 map; Google map and terrain, Bing hybrid and roads,
-  OpenTopoMap, Esri topographic, OpenStreetMap) and trail and label overlays; Bereshit polygons for the points or all of them; drag points to move them;
+  OpenTopoMap, Esri topographic, OpenStreetMap). The latest aerial is GovMap's 2026 photo, and the 2025 one
+  where 2026 is missing or blurry (picked tile by tile by the Worker). Overlays: hiking, mountain bike and
+  cycling trails, roads and names (Google, GovMap, Esri), boundaries and place names, and hillshade. A UTM or
+  ITM coordinate grid with its values; Bereshit polygons for the points or all of them; drag points to move them;
   long-press to add one; route line; measure tool; your location; full screen (where the browser offers it). Each map zooms to its deepest
   real tiles and then at most two levels of digital zoom, so the map never turns blank.
 - **Routes:** draw a route on the map by tapping its vertices or freehand with a finger or mouse (two fingers
-  still pan and zoom), with undo. Each route shows its length and every leg's distance and bearing; routes
-  can be renamed, continued and deleted, and they go into share links, KML/GPX/GeoJSON files and the map image.
+  still pan and zoom), with undo. Name it, pick one of eight colours and mark it directed (arrows along it)
+  while drawing. Each route shows its length and every leg's distance and bearing; routes can be renamed,
+  recoloured, reversed, continued and deleted, and they go into share links, KML/GPX/GeoJSON files (colour and
+  direction included) and the map image.
 - **Map image:** mark a rectangle (drag, or tap two corners), or frame the current view or the points, then
   download or share a JPEG/PNG at a chosen quality, with an estimated file size for each. The image has the
   points with their names and coordinates, optional UTM or ITM grid, Bereshit polygons, route, scale bar,
   north arrow, corner coordinates, source and date.
 - **Export** to KML, GPX, GeoJSON, CSV and Evo prescription (`.pr`); **import** the same formats.
-- **Share** the converted message together with a link that reopens the same points and routes (encoded in
-  the URL fragment, so no server is involved).
+- **Share** a named set of the points and routes you choose: as a link that reopens them (encoded in the URL
+  fragment, so no server is involved), or as a KML or GPX file to open later in this site or another app.
+- **Clear the screen** in one tap, after a confirmation; the message stays in history. The original sample
+  message is one tap away in the composer.
 - Light, dark and red **night** themes; recent sessions in history; installable as an app (PWA) that works
   offline and receives text shared from other apps on Android.
 

@@ -451,10 +451,10 @@ test('route: tap vertices, undo one, finish, and see its legs in the list', asyn
   await expect(readout(page).getByRole('button', { name: 'סיום' })).toBeDisabled();
 
   await tapMap(page, [
-    [0.3, 0.3],
-    [0.6, 0.35],
-    [0.6, 0.7],
-    [0.2, 0.8],
+    [0.3, 0.2],
+    [0.6, 0.25],
+    [0.6, 0.45],
+    [0.2, 0.55],
   ]);
   await expect(readout(page)).toContainText('3 מקטעים');
   await readout(page).getByRole('button', { name: 'בטל אחרון' }).click();
@@ -735,9 +735,9 @@ test('route: named, coloured and directed while drawing; reversed from the list'
   await readout(page).getByRole('radio', { name: 'ירוק' }).click();
   await readout(page).getByLabel('כיווני').check();
   await tapMap(page, [
-    [0.25, 0.3],
-    [0.7, 0.35],
-    [0.6, 0.75],
+    [0.25, 0.2],
+    [0.7, 0.25],
+    [0.6, 0.5],
   ]);
   await expect(page.locator('#map .route-arrow').first()).toBeVisible();
   await expect(page.locator('#map .route-arrow path').first()).toHaveAttribute('fill', '#16a34a');
@@ -747,12 +747,14 @@ test('route: named, coloured and directed while drawing; reversed from the list'
   const route = page.locator('li.route');
   await expect(route.locator('.route-name')).toHaveText('ציר חילוץ');
   await expect(route.locator('.route-swatch')).toHaveAttribute('style', /#16a34a/);
-  const first = await page.evaluate(() => JSON.parse(localStorage.getItem('tm.session')).routes[0]);
-  expect(first.color).toBe('#16a34a');
+  const savedRoute = () => page.evaluate(() => JSON.parse(localStorage.getItem('tm.session') || '{}').routes?.[0]);
+  await expect.poll(async () => (await savedRoute())?.color).toBe('#16a34a');
+  const first = await savedRoute();
   expect(first.directed).toBe(true);
 
   await route.getByRole('button', { name: 'הפוך כיוון' }).click();
-  const reversed = await page.evaluate(() => JSON.parse(localStorage.getItem('tm.session')).routes[0]);
+  await expect.poll(async () => (await savedRoute()).coords).toEqual(first.coords.slice().reverse());
+  const reversed = await savedRoute();
   expect(reversed.coords).toEqual(first.coords.slice().reverse());
 
   await route.getByRole('button', { name: 'צבע' }).click();
@@ -806,14 +808,16 @@ test('share: as a KML file that loads back with its routes', async ({ page }) =>
   const download = page.waitForEvent('download');
   await page.locator('#sheet').getByRole('button', { name: 'קובץ KML' }).click();
   const file = await download;
-  expect(file.suggestedFilename()).toBe('מרשם בוקר.kml');
+  expect(file.suggestedFilename()).toMatch(/^Map_\d{8}_\d{4}_[A-Z0-9]+\.kml$/);
   const kml = await readFile(await file.path(), 'utf8');
+  expect(kml).toContain('<name>מרשם בוקר</name>');
 
   await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
-  await page.reload();
+  await page.locator('[data-action="clearScreen"]:visible').first().click();
+  await page.locator('#sheet').getByRole('button', { name: 'נקה הכל' }).click();
+  await expect(page.locator('li.route')).toHaveCount(0);
   await page.locator('#fileInput').setInputFiles({
-    name: 'מרשם בוקר.kml',
+    name: 'shared.kml',
     mimeType: 'application/vnd.google-earth.kml+xml',
     buffer: Buffer.from(kml),
   });
@@ -860,7 +864,7 @@ test('formats: UTM and Google first, the rest in a list; details fold the rest a
   const details = points(page).first();
   // UTM, how it was written (ITM) and the chosen format (MGRS) are shown; the rest are folded.
   await expect(details.locator('.point-details > table.reps th')).toHaveText(['UTM', 'ITM', 'MGRS']);
-  await expect(details.locator('.reps-more th')).toBeHidden();
+  await expect(details.locator('.reps-more th').first()).toBeHidden();
   await details.locator('.reps-more summary').click();
   await expect(details.locator('.reps-more th')).toHaveText(['UTM 36N', 'WGS84', 'DMS']);
 });
