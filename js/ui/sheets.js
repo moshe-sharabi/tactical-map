@@ -258,6 +258,18 @@ export function openMenuSheet(ctx) {
         null,
         h(
           'button',
+          { type: 'button', onclick: ctx.onRecord },
+          icon('circle-dot'),
+          h('span', { text: 'הקלטת מסלול' }),
+          h('span'),
+          h('span.sub', { text: 'עוקב אחרי המיקום ושומר את הדרך כציר' }),
+        ),
+      ),
+      h(
+        'li',
+        null,
+        h(
+          'button',
           { type: 'button', onclick: ctx.onClear },
           icon('trash-2'),
           h('span', { text: 'נקה מסך' }),

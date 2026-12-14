@@ -894,3 +894,111 @@ test('the latest aerial photo is the GovMap main map, through the Worker', async
     .poll(() => requested.some((u) => /workers\.dev\/govmap\/latest\/\d+\/\d+\/\d+\.jpg$/.test(u)))
     .toBe(true);
 });
+
+/* ------------------------------- navigation ------------------------------ */
+
+const BASE = { latitude: 31.3, longitude: 35.3 };
+/** A position `north` and `east` meters from BASE. */
+const offset = (north, east = 0) => ({
+  latitude: BASE.latitude + north / 110540,
+  longitude: BASE.longitude + east / (111320 * Math.cos((BASE.latitude * Math.PI) / 180)),
+  accuracy: 5,
+});
+/** Sends compass readings (Android style, absolute alpha) every 100 ms; alpha 270 is east. */
+const compassReads = (page, alpha) =>
+  page.evaluate((a) => {
+    window.__compass = setInterval(() => {
+      const e = new Event('deviceorientationabsolute');
+      Object.assign(e, { alpha: a, beta: 0, gamma: 0 });
+      dispatchEvent(e);
+    }, 100);
+  }, alpha);
+/** Walks north from BASE, `step` meters a fix. */
+async function walkNorth(page, context, from, to, step = 10) {
+  for (let m = from; m <= to; m += step) {
+    await context.setGeolocation(offset(m));
+    await page.waitForTimeout(150);
+  }
+}
+const navPanel = (page) => page.locator('#navPanel');
+
+test('navigate to a point: distance, an arrow, and where the heading comes from', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(offset(0));
+  await enter(page, 'יעד 31.309000, 35.300000');
+  await points(page).first().locator('.point-row').click();
+  await points(page).first().getByRole('button', { name: 'נווט' }).click();
+
+  await expect(navPanel(page)).toBeVisible();
+  await expect(page.locator('.searchbar')).toBeHidden();
+  await expect(navPanel(page).locator('.nav-title')).toHaveText('ניווט אל יעד');
+  await expect(navPanel(page).locator('.nav-distance')).toHaveText(/^99\d מ׳$/);
+  await expect(navPanel(page).locator('.nav-sub')).toContainText('כיוון 0°');
+
+  // A compass facing east: the target (north) is to the left.
+  await compassReads(page, 270);
+  await expect(navPanel(page).locator('.nav-heading')).toHaveText('מצפן');
+  const turn = await navPanel(page)
+    .locator('.nav-arrow')
+    .evaluate((el) => parseFloat(el.style.getPropertyValue('--turn')));
+  expect(turn).toBeGreaterThan(-100);
+  expect(turn).toBeLessThan(-90);
+
+  await navPanel(page).getByRole('button', { name: 'עצור ניווט' }).click();
+  await expect(navPanel(page)).toBeHidden();
+  await expect(page.locator('.searchbar')).toBeVisible();
+});
+
+test('navigate a route: GPS heading when the compass is wrong, off-route alarm, record the way', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(offset(0));
+  // 300 m north, then 300 m east.
+  const a = offset(0);
+  const b = offset(300);
+  const c = offset(300, 300);
+  const line = await page.evaluate(
+    async (coords) => (await import('/js/core/route.js')).encodeCoords(coords),
+    [a, b, c].map((p) => [p.latitude, p.longitude]),
+  );
+  await page.goto('/#r=' + encodeURIComponent('דרך') + '~' + encodeURIComponent(line) + '!1');
+  await showList(page);
+  await page.locator('li.route').getByRole('button', { name: 'נווט' }).click();
+  await expect(navPanel(page).locator('.nav-title')).toHaveText('ניווט בציר דרך');
+  await expect(navPanel(page).locator('.nav-route')).toContainText('לנקודה 1 מתוך 2');
+  await navPanel(page).getByRole('button', { name: 'הקלט מסלול' }).click();
+
+  // The compass says east while the walk goes north: flagged, and the GPS course is used instead.
+  await compassReads(page, 270);
+  await walkNorth(page, context, 10, 200);
+  await expect(navPanel(page).locator('.nav-heading')).toHaveText('המצפן מזייף · כיוון לפי GPS');
+  await expect(navPanel(page).locator('.nav-heading')).toHaveClass(/warn/);
+
+  // 80 m east of the route for a few fixes.
+  for (const m of [150, 160, 170, 180]) {
+    await context.setGeolocation(offset(m, 80));
+    await page.waitForTimeout(150);
+  }
+  await expect(navPanel(page).locator('.nav-off')).toHaveText('מחוץ לציר: 80 מ׳ ימינה ממנו');
+  await expect(page.locator('#toast')).toContainText('סטית מהציר');
+
+  // Stopping keeps the recorded way as a directed route.
+  await navPanel(page).getByRole('button', { name: 'עצור ניווט' }).click();
+  await expect(page.locator('#toast')).toContainText('נשמר בצירים');
+  await showList(page);
+  await expect(page.locator('li.route .route-name')).toHaveText(['דרך', /^מסלול \d\d:\d\d$/]);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tm.session')).routes[1]);
+  expect(saved?.directed ?? true).toBe(true);
+});
+
+test('a recording left by a closed page is kept as a route on the next visit', async ({ page }) => {
+  const coords = [offset(0), offset(100)].map((p) => [p.latitude, p.longitude]);
+  await page.evaluate((c) => localStorage.setItem('tm.track', JSON.stringify(c)), coords);
+  await page.reload();
+  await expect(page.locator('#toast')).toContainText('מסלול שהוקלט קודם נשמר');
+  await showList(page);
+  await expect(page.locator('li.route .route-name')).toHaveText('מסלול מוקלט (שוחזר)');
+  expect(await page.evaluate(() => localStorage.getItem('tm.track'))).toBeNull();
+});

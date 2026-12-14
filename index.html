@@ -141,6 +141,9 @@
         </button>
       </header>
 
+      <section class="nav-panel" id="navPanel" aria-label="ניווט" hidden></section>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
       <aside class="drawer" id="drawer" data-snap="peek" aria-label="נקודות וצירים">
         <div class="drawer-head" id="drawerHead">
           <button
@@ -264,7 +267,6 @@
     </dialog>
 
     <input type="file" id="fileInput" accept=".kml,.gpx,.geojson,.json,.csv,.pr" hidden />
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <div class="dropzone" id="dropzone" hidden>שחרר קובץ KML, GPX, GeoJSON, CSV או מרשם</div>
   </body>
 </html>

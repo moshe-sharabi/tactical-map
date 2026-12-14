@@ -15,13 +15,23 @@ import { parseText } from './core/parse.js';
 import { buildPoints, emptyEdits, moveKey, newExtraKey, pruneEdits } from './core/points.js';
 import { decodeShareHash, encodeShareHash } from './core/share.js';
 import { resolveShortLink } from './core/worker.js';
-import { newRouteId, routeColor, routeLegs, routeLength, sanitizeRoutes } from './core/route.js';
+import {
+  capVertices,
+  newRouteId,
+  nextRouteColor,
+  routeColor,
+  routeLegs,
+  routeLength,
+  sanitizeRoutes,
+  simplify,
+} from './core/route.js';
 import { colorSwatches } from './ui/route-draw.js';
 import { formatDistance, inverse, toMils } from './geo/measure.js';
 import { $, coord, h, icon } from './ui/dom.js';
 import { copyText, download, toast } from './ui/feedback.js';
 import { createDrawer } from './ui/drawer.js';
 import { createMap } from './ui/map.js';
+import { createNavigator, takeLeftoverTrack } from './ui/nav.js';
 import { makeSortable } from './ui/reorder.js';
 import { openSnapshotSheet } from './ui/snapshot-sheet.js';
 import {
@@ -63,6 +73,8 @@ const composer = /** @type {HTMLDialogElement} */ ($('composer'));
 let map = null;
 /** @type {ReturnType<typeof createDrawer>|null} */
 let drawer = null;
+/** @type {ReturnType<typeof createNavigator>|null} */
+let nav = null;
 
 /* ================================== theme ================================= */
 
@@ -471,6 +483,12 @@ function pointDetails(p) {
       ),
       h(
         'button.btn',
+        { type: 'button', onclick: () => startNav(() => nav?.toPoint(p, state.me)) },
+        icon('navigation', 'icon-sm'),
+        'נווט',
+      ),
+      h(
+        'button.btn',
         { type: 'button', disabled: p.index === 1, onclick: () => movePoint(p.index - 1, p.index - 2) },
         icon('arrow-up', 'icon-sm'),
         'הזז למעלה',
@@ -609,6 +627,33 @@ function showOnMap(then) {
   requestAnimationFrame(then);
 }
 
+/** Starts navigation with the map in view (the drawer down to its summary line). */
+function startNav(begin) {
+  if (!nav) return;
+  closeComposer();
+  drawer?.setSnap('peek');
+  map?.stopLocate();
+  begin();
+}
+
+/** Keeps a recorded track as a directed route, named by the time it ended. */
+function keepTrack(coords, restored = false) {
+  const time = new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  const name = restored ? `מסלול מוקלט (שוחזר)` : `מסלול ${time}`;
+  addRoutes(
+    sanitizeRoutes([
+      {
+        id: 'track',
+        name,
+        color: nextRouteColor(state.routes),
+        directed: true,
+        coords: capVertices(simplify(coords, 2)),
+      },
+    ]),
+  );
+  toast(restored ? `מסלול שהוקלט קודם נשמר כ"${name}"` : `"${name}" נשמר בצירים`);
+}
+
 function routeItem(r) {
   const legs = routeLegs(r.coords);
   const open = state.openRoute === r.id;
@@ -668,6 +713,7 @@ function routeItem(r) {
       'div.route-actions',
       null,
       action('במפה', () => showOnMap(() => map?.focusRoute(r.id))),
+      action('נווט', () => startNav(() => nav?.alongRoute(r, state.me))),
       action(open ? 'הסתר מקטעים' : 'מקטעים', () => {
         state.openRoute = open ? null : r.id;
         renderPoints();
@@ -971,6 +1017,10 @@ const ACTIONS = {
       onImport: () => $('fileInput').click(),
       onHistory: () => ACTIONS.history(),
       onClear: confirmClear,
+      onRecord: () => {
+        closeSheet();
+        startNav(() => nav?.record());
+      },
       onHelp: openHelpSheet,
     }),
   closeSheet,
@@ -1039,6 +1089,34 @@ function initMap() {
   });
 }
 
+function initNav() {
+  if (!map) return;
+  const app = $('app');
+  const panel = $('navPanel');
+  nav = createNavigator({
+    leaflet: map.leaflet,
+    centerOn: map.centerOn,
+    panel,
+    angleText: bearingText,
+    notify: toast,
+    onActive: (on) => {
+      app.classList.toggle('navigating', on);
+      drawer?.setSnap(drawer.snap);
+    },
+    onLocate: (me) => {
+      state.me = me;
+      if (state.expanded) renderPoints();
+    },
+    onTrack: (coords) => keepTrack(coords),
+  });
+  // The panel's height decides where the map tools start and what part of the map is uncovered.
+  new ResizeObserver(() => {
+    const box = panel.getBoundingClientRect();
+    app.style.setProperty('--nav-h', `${Math.round(box.height)}px`);
+    if (!panel.hidden) drawer?.setSnap(drawer.snap);
+  }).observe(panel);
+}
+
 function initDrawer() {
   const app = $('app');
   drawer = createDrawer({
@@ -1046,11 +1124,11 @@ function initDrawer() {
     drawer: $('drawer'),
     head: $('drawerHead'),
     grip: $('drawerGrip'),
-    topBar: document.querySelector('.searchbar'),
+    topBar: () => (nav?.active ? $('navPanel') : document.querySelector('.searchbar')),
     onChange: (_snap, height) => {
       // The part of the map the search bar and the drawer leave uncovered: points are framed in it,
       // and the pin crosshair sits in its middle.
-      const bar = document.querySelector('.searchbar').getBoundingClientRect();
+      const bar = (nav?.active ? $('navPanel') : document.querySelector('.searchbar')).getBoundingClientRect();
       const box = $('drawer').getBoundingClientRect();
       const tools = document.querySelector('.map-tools').getBoundingClientRect();
       const insets = isNarrow()
@@ -1112,10 +1190,13 @@ function init() {
   renderFormats();
   initMap();
   initDrawer();
+  initNav();
 
   const incoming = readIncoming();
   const session = loadSession();
   if (session) setRoutes(sanitizeRoutes(session.routes));
+  const leftover = takeLeftoverTrack();
+  if (leftover) keepTrack(leftover, true);
   if (incoming?.text) setText(incoming.text);
   else if (incoming?.shared) openShared(incoming.shared);
   else if (session) {
