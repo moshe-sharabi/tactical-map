@@ -267,8 +267,9 @@ export function createRouteTool(o) {
     pointers.add(e.pointerId);
     if (!draft || mode !== 'free') return;
     if (pointers.size > 1) {
-      // A second finger: this is a pinch, not drawing.
-      if (stroke) draftLayer.removeLayer(stroke.line);
+      // A second finger: this is a pan or pinch, not drawing. Drop what the first finger began
+      // (it may not have moved yet, so there may be no line).
+      if (stroke?.line) draftLayer.removeLayer(stroke.line);
       stroke = null;
       return;
     }
@@ -311,8 +312,9 @@ export function createRouteTool(o) {
     // A tap in freehand mode adds a single vertex, like tap mode.
     add(done.coords.length > 1 ? simplify(done.coords, metersPerPixel() * SMOOTH_PX) : done.coords);
   };
-  mapEl.addEventListener('pointerup', endStroke);
-  mapEl.addEventListener('pointercancel', endStroke);
+  // On the window: a finger lifted over the readout or a button must still count as lifted.
+  addEventListener('pointerup', endStroke);
+  addEventListener('pointercancel', endStroke);
 
   function setRoutes(next) {
     routes = next;

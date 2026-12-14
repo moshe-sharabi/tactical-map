@@ -525,3 +525,25 @@ test('route: drawn into the map image', async ({ page }) => {
   await download;
   await expect(sheet.locator('.snapshot-progress')).toContainText('מוכן');
 });
+
+test('route: panning with two fingers while drawing freehand adds nothing', async ({ page }) => {
+  test.skip(!isMobile(page), 'touch only');
+  await serveTiles(page);
+  await openMap(page);
+  await page.locator('[data-map="draw"]').click();
+  await readout(page).getByRole('button', { name: 'חופשי' }).click();
+  const box = await page.locator('#map').boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const at = (x, y, id) => ({ x: box.x + x * box.width, y: box.y + y * box.height, id });
+  const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  // Both fingers land before either moves: the case that used to leave the first finger's stroke behind.
+  await send('touchStart', [at(0.4, 0.4, 1), at(0.6, 0.4, 2)]);
+  for (let i = 1; i <= 10; i++) {
+    await send('touchMove', [at(0.4, 0.4 + i * 0.02, 1), at(0.6, 0.4 + i * 0.02, 2)]);
+    await page.waitForTimeout(16);
+  }
+  await send('touchEnd', []);
+  await page.waitForTimeout(200);
+  await expect(readout(page).getByRole('button', { name: 'בטל אחרון' })).toBeDisabled();
+  await expect(readout(page)).toContainText('צייר באצבע');
+});
