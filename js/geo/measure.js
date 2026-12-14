@@ -1,6 +1,7 @@
 /**
  * Distances and bearings on the WGS84 ellipsoid (Vincenty's inverse formula).
  */
+import { t } from '../i18n/i18n.js';
 import { WGS84 } from './tm.js';
 
 const DEG = Math.PI / 180;
@@ -70,6 +71,6 @@ export function toMils(degrees) {
 
 /** "850 מ׳" / "12.4 ק״מ" */
 export function formatDistance(meters) {
-  if (meters < 1000) return `${Math.round(meters)} מ׳`;
-  return `${(meters / 1000).toFixed(meters < 10000 ? 2 : 1)} ק״מ`;
+  if (meters < 1000) return t('{n} מ׳', { n: Math.round(meters) });
+  return t('{n} ק״מ', { n: (meters / 1000).toFixed(meters < 10000 ? 2 : 1) });
 }

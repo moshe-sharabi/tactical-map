@@ -4,6 +4,7 @@
  * Positions are { lat, lon }; headings and bearings are degrees clockwise from true north.
  */
 import { inverse } from '../geo/measure.js';
+import { t } from '../i18n/i18n.js';
 
 /**
  * Magnetic declination across Israel (WMM2025, 2026): 4.9° in the north to 5.6° in Eilat, east.
@@ -221,15 +222,15 @@ export function eta(remaining, speed) {
 
 /** "45 שנ׳" / "12 דק׳" / "1:05 שע׳" */
 export function formatDuration(seconds) {
-  if (seconds < 60) return `${Math.round(seconds)} שנ׳`;
+  if (seconds < 60) return t('{n} שנ׳', { n: Math.round(seconds) });
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} דק׳`;
-  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} שע׳`;
+  if (minutes < 60) return t('{n} דק׳', { n: minutes });
+  return t('{n} שע׳', { n: `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}` });
 }
 
 /** m/s → "4.2 קמ״ש" */
 export function formatSpeed(mps) {
-  return `${(mps * 3.6).toFixed(mps < 2.8 ? 1 : 0)} קמ״ש`;
+  return t('{n} קמ״ש', { n: (mps * 3.6).toFixed(mps < 2.8 ? 1 : 0) });
 }
 
 /** How close counts as arrived (m): at least 15, more when the fix is poor. */

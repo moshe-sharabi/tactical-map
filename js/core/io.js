@@ -4,6 +4,7 @@
  * Pure functions: no DOM, so they run in tests and in the browser alike.
  */
 import { escapeXml } from './escape.js';
+import { t } from '../i18n/i18n.js';
 import { formatItm, formatUtmShort } from './formats.js';
 import { isValidLatLon } from './bounds.js';
 import { routeColor, sanitizeRoutes } from './route.js';
@@ -288,7 +289,7 @@ export function importFile(filename, text) {
     }
     points = data.sketches ? fromPrescription(data) : fromGeoJson(data);
   }
-  return points.filter(isValidLatLon).map((p, i) => ({ ...p, name: p.name || `נקודה ${i + 1}` }));
+  return points.filter(isValidLatLon).map((p, i) => ({ ...p, name: p.name || t('נקודה {n}', { n: i + 1 }) }));
 }
 
 /* ------------------------------ route import ------------------------------ */

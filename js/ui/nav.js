@@ -17,6 +17,7 @@ import {
   relativeBearing,
 } from '../core/nav.js';
 import { routeLength } from '../core/route.js';
+import { t } from '../i18n/i18n.js';
 import { formatDistance, inverse } from '../geo/measure.js';
 import { h, icon } from './dom.js';
 
@@ -157,7 +158,7 @@ export function createNavigator(o) {
           o.notify('אין גישה למיקום. אשר הרשאת מיקום לאתר.');
           stop();
         } else {
-          s.signal = 'אין קליטת GPS';
+          s.signal = t('אין קליטת GPS');
           render();
         }
       },
@@ -192,7 +193,7 @@ export function createNavigator(o) {
   /* -------------------------------- fixes ------------------------------- */
   function onFix(s, fix) {
     s.me = fix;
-    s.signal = fix.accuracy > 50 ? `קליטה חלשה (±${Math.round(fix.accuracy)} מ׳)` : '';
+    s.signal = fix.accuracy > 50 ? t('קליטה חלשה (±{n} מ׳)', { n: Math.round(fix.accuracy) }) : '';
     s.heading.fix(fix, performance.now());
     o.onLocate({ lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy });
 
@@ -228,16 +229,16 @@ export function createNavigator(o) {
     const { route, coords } = s.chain[s.leg];
     s.follower = createRouteFollower(coords);
     s.progress = s.follower.update(fix);
-    s.title = `ניווט בציר ${route.name}`;
+    s.title = t('ניווט בציר {name}', { name: route.name });
     s.panel.querySelector('.nav-title').textContent = s.title;
     navigator.vibrate?.([200, 100, 200]);
-    o.notify(`ממשיך לציר "${route.name}"`);
+    o.notify(t('ממשיך לציר "{name}"', { name: route.name }));
   }
 
   function arrive(s) {
     s.arrived = true;
     navigator.vibrate?.([200, 100, 200, 100, 400]);
-    o.notify(`הגעת ל${s.goalName}`);
+    o.notify(t('הגעת ל{name}', { name: s.goalName }));
   }
 
   /* ------------------------------- drawing ------------------------------- */
@@ -316,9 +317,9 @@ export function createNavigator(o) {
     const sub = q('.nav-sub');
     if (!me) {
       big.textContent = '…';
-      sub.textContent = 'מחכה למיקום';
+      sub.textContent = t('מחכה למיקום');
     } else if (s.arrived) {
-      big.textContent = 'הגעת';
+      big.textContent = t('הגעת');
       sub.textContent = s.goalName;
     } else if (leg) {
       big.textContent = formatDistance(remaining);
@@ -328,16 +329,20 @@ export function createNavigator(o) {
       if (heading.moving) parts.push(formatSpeed(heading.speed));
       sub.textContent = parts.join(' · ');
     } else {
-      big.textContent = heading.moving ? formatSpeed(heading.speed) : 'עומד';
+      big.textContent = heading.moving ? formatSpeed(heading.speed) : t('עומד');
       sub.textContent = heading.heading == null ? '' : o.angleText(normalize(heading.heading));
     }
 
     const route = q('.nav-route');
     if (s.progress && me && !s.arrived) {
       const parts = [];
-      if (s.chain.length > 1) parts.push(`ציר ${s.leg + 1} מתוך ${s.chain.length}`);
+      if (s.chain.length > 1) parts.push(t('ציר {i} מתוך {n}', { i: s.leg + 1, n: s.chain.length }));
       parts.push(
-        `לנקודה ${s.progress.target} מתוך ${s.chain[s.leg].coords.length - 1}: ${formatDistance(leg.distance)}`,
+        t('לנקודה {i} מתוך {n}: {d}', {
+          i: s.progress.target,
+          n: s.chain[s.leg].coords.length - 1,
+          d: formatDistance(leg.distance),
+        }),
       );
       route.hidden = false;
       route.textContent = parts.join(' · ');
@@ -346,11 +351,12 @@ export function createNavigator(o) {
     const off = q('.nav-off');
     off.hidden = !s.progress?.offRoute;
     if (s.progress?.offRoute) {
-      const side = s.progress.crossTrack > 0 ? 'ימינה' : 'שמאלה';
-      off.textContent = `מחוץ לציר: ${formatDistance(Math.abs(s.progress.crossTrack))} ${side} ממנו`;
+      const d = formatDistance(Math.abs(s.progress.crossTrack));
+      off.textContent = t(s.progress.crossTrack > 0 ? 'מחוץ לציר: {d} ימינה ממנו' : 'מחוץ לציר: {d} שמאלה ממנו', { d });
     }
 
-    const [text, warn] = headingLabel(heading);
+    const [label, warn] = headingLabel(heading);
+    const text = t(label);
     const status = q('.nav-heading');
     status.textContent = s.signal ? `${text} · ${s.signal}` : text;
     status.classList.toggle('warn', warn || !!s.signal);
@@ -361,7 +367,7 @@ export function createNavigator(o) {
     const rec = q('[data-nav="record"]');
     rec.setAttribute('aria-pressed', String(!!s.recorder));
     rec.querySelector('span').textContent = s.recorder ? formatDistance(s.recorder.length) : '';
-    rec.title = s.recorder ? 'עצור הקלטה (נשמר כציר)' : 'הקלט מסלול';
+    rec.title = t(s.recorder ? 'עצור הקלטה (נשמר כציר)' : 'הקלט מסלול');
     rec.setAttribute('aria-label', rec.title);
     q('[data-nav="follow"]').setAttribute('aria-pressed', String(s.follow));
   }
@@ -532,7 +538,7 @@ export function createNavigator(o) {
   return {
     /** @param {{ name: string, lat: number, lon: number }} p */
     toPoint(p, me) {
-      start({ title: `ניווט אל ${p.name}`, goalName: p.name, target: { lat: p.lat, lon: p.lon }, me });
+      start({ title: t('ניווט אל {name}', { name: p.name }), goalName: p.name, target: { lat: p.lat, lon: p.lon }, me });
     },
     /**
      * Along a route, and on along the routes that continue it (see chainRoutes).
@@ -543,8 +549,16 @@ export function createNavigator(o) {
     alongRoute(route, me, routes = [route]) {
       const chain = chainRoutes(route, routes, me || null);
       const last = chain[chain.length - 1].route;
-      start({ title: `ניווט בציר ${route.name}`, goalName: `סוף ${last.name}`, chain, me });
-      if (chain.length > 1) o.notify(`${chain.length} צירים ברצף: ${chain.map((c) => c.route.name).join(' ← ')}`);
+      start({
+        title: t('ניווט בציר {name}', { name: route.name }),
+        goalName: t('סוף {name}', { name: last.name }),
+        chain,
+        me,
+      });
+      if (chain.length > 1)
+        o.notify(
+          t('{n} צירים ברצף: {list}', { n: chain.length, list: chain.map((c) => c.route.name).join(t(' ← ')) }),
+        );
     },
     /** Following and recording, with no target. */
     record() {

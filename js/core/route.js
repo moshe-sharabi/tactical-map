@@ -3,6 +3,7 @@
  * DOM-free. A route is { id, name, color, coords: Array<[lat, lon]> }.
  */
 import { isValidLatLon } from './bounds.js';
+import { t } from '../i18n/i18n.js';
 import { inverse } from '../geo/measure.js';
 
 /**
@@ -179,8 +180,8 @@ export function decodeCoords(text) {
 export function nextRouteName(routes) {
   const used = new Set(routes.map((r) => r.name));
   let n = routes.length + 1;
-  while (used.has(`ציר ${n}`)) n++;
-  return `ציר ${n}`;
+  while (used.has(t('ציר {n}', { n }))) n++;
+  return t('ציר {n}', { n });
 }
 
 /** A fresh id that no current route has. */

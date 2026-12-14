@@ -10,6 +10,8 @@ const APP_SHELL = [
   'css/app.css',
   'js/app.js',
   'js/version.js',
+  'js/i18n/i18n.js',
+  'js/i18n/en.js',
   'js/core/bounds.js',
   'js/core/escape.js',
   'js/core/formats.js',

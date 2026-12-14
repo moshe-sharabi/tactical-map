@@ -7,6 +7,7 @@
  * answer with an empty tile unless the Referer is govmap.gov.il, which a web page cannot set, so they
  * load through the site's Worker (worker/), which adds it.
  */
+import { t } from '../i18n/i18n.js';
 import { WORKER_URL } from './worker.js';
 
 const GOVMAP_ATTRIBUTION = '© המרכז למיפוי ישראל · GovMap';
@@ -444,11 +445,11 @@ export const LTR = (text) => `\u2066${text}\u2069`;
 export function formatSizeRange([lo, hi]) {
   const mb = (b) => b / 1e6;
   const fmt = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v)));
-  if (mb(hi) < 0.1) return 'פחות מ-0.1 MB';
+  if (mb(hi) < 0.1) return t('פחות מ-0.1 MB');
   const a = fmt(mb(lo));
   const b = fmt(mb(hi));
   // The numbers are isolated left-to-right, or RTL text would flip the range.
-  return a === b ? `כ-${LTR(`${a} MB`)}` : `כ-${LTR(`${a}–${b} MB`)}`;
+  return t('כ-{size}', { size: LTR(a === b ? `${a} MB` : `${a}–${b} MB`) });
 }
 
 /** How many different hosts a source can be retried on. */
@@ -458,5 +459,5 @@ export function retriesFor(source) {
 
 /** "לוויין · Google" */
 export function sourceLabel(source) {
-  return source.provider === source.name ? source.name : `${source.name} · ${source.provider}`;
+  return source.provider === source.name ? t(source.name) : `${t(source.name)} · ${source.provider}`;
 }

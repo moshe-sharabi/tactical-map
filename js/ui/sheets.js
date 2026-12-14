@@ -1,5 +1,6 @@
 /** Bottom sheets: export, menu (import, settings, help, about) and history. */
 import { EXPORTERS } from '../core/io.js';
+import { joinAnd, plural, t, tr } from '../i18n/i18n.js';
 import { VERSION } from '../version.js';
 import { $, h, icon } from './dom.js';
 import { clearHistory, loadHistory } from './storage.js';
@@ -25,7 +26,7 @@ export function openSheet(title, ...body) {
     sheet.dataset.bound = '1';
     sheet.addEventListener('close', settleClose);
   }
-  $('sheetTitle').textContent = title;
+  $('sheetTitle').textContent = tr(title);
   $('sheetBody').replaceChildren(...body);
   if (!sheet.open) sheet.showModal();
 }
@@ -80,8 +81,8 @@ export function openShareSheet(ctx) {
   function update() {
     const n = boxes.filter((b) => b.kind === 'point' && b.input.checked).length;
     const m = boxes.filter((b) => b.kind === 'route' && b.input.checked).length;
-    const parts = [n ? (n === 1 ? 'נקודה אחת' : `${n} נקודות`) : '', m ? (m === 1 ? 'ציר אחד' : `${m} צירים`) : ''];
-    status.textContent = n || m ? `ישותפו ${parts.filter(Boolean).join(' ו')}` : 'לא נבחר כלום';
+    const parts = [n ? plural(n, 'נקודה אחת', '{n} נקודות') : '', m ? plural(m, 'ציר אחד', '{n} צירים') : ''];
+    status.textContent = n || m ? t('ישותפו {what}', { what: joinAnd(parts) }) : t('לא נבחר כלום');
     for (const b of buttons) b.disabled = !n && !m;
   }
 
@@ -188,7 +189,12 @@ export function openExportSheet(ctx) {
     ),
   );
   openSheet(
-    `ייצוא ${[ctx.count ? `${ctx.count} נקודות` : '', ctx.routes ? (ctx.routes === 1 ? 'ציר אחד' : `${ctx.routes} צירים`) : ''].filter(Boolean).join(' ו')}`,
+    t('ייצוא {what}', {
+      what: joinAnd([
+        ctx.count ? plural(ctx.count, 'נקודה אחת', '{n} נקודות') : '',
+        ctx.routes ? plural(ctx.routes, 'ציר אחד', '{n} צירים') : '',
+      ]),
+    }),
     h('ul.menu-list', null, ...items),
     h('h3', { text: 'טעינת קובץ מרשם לשלט Evo' }),
     h('p', {
@@ -300,6 +306,10 @@ export function openMenuSheet(ctx) {
       ['replace', 'החלף את הנ.צ.'],
       ['append', 'הוסף מתחת למקור'],
     ]),
+    choice('שפה · Language', 'lang', [
+      ['he', 'עברית'],
+      ['en', 'English'],
+    ]),
     choice('כיוון', 'angle', [
       ['deg', 'מעלות'],
       ['mils', 'מילים (6400)'],
@@ -307,7 +317,7 @@ export function openMenuSheet(ctx) {
     h(
       'div.colophon',
       null,
-      h('div', null, `ממיר נ.צ. · גרסה `, h('span.mono', { text: VERSION })),
+      h('div', null, 'ממיר נ.צ. · גרסה ', h('span.mono', { text: VERSION })),
       h(
         'div',
         null,
