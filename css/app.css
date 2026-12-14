@@ -562,7 +562,12 @@ button { cursor: pointer; }
 .map-tools button:disabled { color: var(--ink-2); opacity: 0.45; cursor: default; }
 
 /* Area selection for the map image */
-.map.is-selecting { cursor: crosshair; }
+.map.is-selecting {
+  cursor: crosshair;
+  /* Leaflet drops its own touch-action rule when map dragging is off; without this the browser
+     takes the finger for scrolling and cancels the drag (pointercancel). */
+  touch-action: none !important;
+}
 .map.is-selecting .leaflet-marker-icon { pointer-events: none; }
 .readout-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
 

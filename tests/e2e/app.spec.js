@@ -327,3 +327,27 @@ test('map image: two taps mark the corners', async ({ page }) => {
   await page.locator('#sheet [data-action="closeSheet"]').click();
   await expect(page.locator('#map path.leaflet-interactive[stroke-dasharray="6 5"]')).toHaveCount(0);
 });
+
+/** Drags one finger along points relative to an element, with real touch events (CDP). */
+async function touchDrag(page, locator, points) {
+  const box = await locator.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const at = ([x, y]) => [{ x: box.x + x * box.width, y: box.y + y * box.height, id: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(points[0]) });
+  for (const p of points.slice(1)) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(p) });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+test('map image: a finger drag marks the area on a phone', async ({ page }) => {
+  test.skip(!isMobile(page), 'touch only');
+  await serveTiles(page);
+  await enter(page, 'כינוס 724021/547439');
+  await openMap(page);
+  await page.locator('[data-map="snapshot"]').click();
+  const path = Array.from({ length: 12 }, (_, i) => [0.2 + i * 0.05, 0.2 + i * 0.05]);
+  await touchDrag(page, page.locator('#map'), path);
+  await expect(page.locator('#sheet').getByRole('heading', { name: 'צילום מפה' })).toBeVisible();
+});
