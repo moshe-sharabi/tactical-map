@@ -1,4 +1,4 @@
-# Tactical Coordinate Converter
+# Tactical Map
 
 [![CI](https://github.com/moshe-sharabi/tactical-map/actions/workflows/ci.yml/badge.svg)](https://github.com/moshe-sharabi/tactical-map/actions/workflows/ci.yml)
 

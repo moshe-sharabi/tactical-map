@@ -145,14 +145,9 @@ test('point details: all representations, rename, delete', async ({ page }) => {
     /waze\.com\/ul\?ll=31\.768300,35\.213700/,
   );
 
-  const name = details.getByRole('textbox', { name: 'שם הנקודה' });
-  await name.fill('מחסום');
-  await name.press('Tab');
-  await expect(points(page).first().locator('.point-name')).toHaveText('מחסום');
-
-  await points(page).first().getByRole('button', { name: 'הסר', exact: true }).click();
-  await expect(points(page)).toHaveCount(1);
-  await expect(points(page).locator('.point-name')).toHaveText('שני');
+  // Renaming is on the name and removing on the row's button; the details only show and navigate.
+  await expect(details.locator('.detail-actions .btn')).toHaveCount(2);
+  await expect(details.getByRole('textbox')).toHaveCount(0);
 });
 
 test('remove a point from its row, and undo it', async ({ page }) => {
@@ -696,23 +691,6 @@ test('pin mode: pin the map centre, move the map, pin again', async ({ page }) =
   await expect(names(page)).toHaveText(['כינוס', 'נקודה 2', 'נקודה 3']);
 });
 
-test('reorder with the buttons in a point’s details, kept after a reload', async ({ page }) => {
-  await enter(page, THREE);
-  await expect(names(page)).toHaveText(['כינוס', 'תצפית', 'מעיין']);
-  await points(page).first().locator('.point-row').click();
-  await expect(points(page).first().getByRole('button', { name: 'הזז למעלה' })).toBeDisabled();
-  await points(page).first().getByRole('button', { name: 'הזז למטה' }).click();
-  await expect(names(page)).toHaveText(['תצפית', 'כינוס', 'מעיין']);
-  await expect(points(page).locator('.pin-badge')).toHaveText(['1', '2', '3']);
-  await expect(page.locator('#toast')).toContainText('עברה למקום 2');
-
-  // The converted message keeps the text's order; exports and shares follow the list.
-  await page.waitForTimeout(400);
-  await page.reload();
-  await showList(page);
-  await expect(names(page)).toHaveText(['תצפית', 'כינוס', 'מעיין']);
-});
-
 /** Drags the handle of item `from` to the middle of item `to`. */
 async function dragHandle(page, from, to) {
   const handle = await points(page).nth(from).locator('.point-handle').boundingBox();
@@ -747,6 +725,14 @@ test('reorder by dragging the handle', async ({ page }) => {
   await expect(names(page)).toHaveText(['כינוס', 'מעיין', 'תצפית']);
   // The map numbers follow the list.
   await expect(page.locator('#map .pin')).toHaveText(['1', '2', '3']);
+  await expect(points(page).locator('.pin-badge')).toHaveText(['1', '2', '3']);
+  await expect(page.locator('#toast')).toContainText('עברה למקום 2');
+
+  // The new order is kept after a reload (the converted message keeps the text's order).
+  await page.waitForTimeout(400);
+  await page.reload();
+  await showList(page);
+  await expect(names(page)).toHaveText(['כינוס', 'מעיין', 'תצפית']);
 });
 
 test('the full screen button uses the browser’s full screen', async ({ page }) => {
@@ -1162,7 +1148,7 @@ test('the menu switches the interface to English, left to right, and back', asyn
   await page.getByRole('button', { name: 'English' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
-  await expect(page).toHaveTitle('Coordinate Converter');
+  await expect(page).toHaveTitle('Tactical Map');
 
   await enter(page, '1 - Spring\n724021/547439\n\n2 - Hill\n716912/549590');
   await expect(page.locator('#pointsView .point')).toHaveCount(2);

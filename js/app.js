@@ -408,14 +408,6 @@ function pointDetails(p) {
   const elevation = h('dd', { text: '…' });
   loadElevation(p, elevation);
 
-  const nameInput = h('input', {
-    type: 'text',
-    value: p.name,
-    'aria-label': 'שם הנקודה',
-    onchange: (e) =>
-      edit((ed) => (ed.overrides[p.key] = { ...ed.overrides[p.key], name: e.target.value.trim() || p.name })),
-  });
-
   const interpretation =
     p.interpretations.length > 1
       ? h(
@@ -472,7 +464,6 @@ function pointDetails(p) {
         ['Govmap', govmapUrl(p)],
       ].map(([text, href]) => h('a', { href, target: '_blank', rel: 'noopener', text })),
     ),
-    h('label.detail-field', null, h('span.field-label', { text: 'שם' }), nameInput),
     interpretation,
     h(
       'div.detail-actions',
@@ -491,31 +482,6 @@ function pointDetails(p) {
         { type: 'button', onclick: () => startNav(() => nav?.toPoint(p, state.me)) },
         icon('navigation', 'icon-sm'),
         'נווט',
-      ),
-      h(
-        'button.btn',
-        { type: 'button', disabled: p.index === 1, onclick: () => movePoint(p.index - 1, p.index - 2) },
-        icon('arrow-up', 'icon-sm'),
-        'הזז למעלה',
-      ),
-      h(
-        'button.btn',
-        {
-          type: 'button',
-          disabled: p.index === state.points.length,
-          onclick: () => movePoint(p.index - 1, p.index),
-        },
-        icon('arrow-down', 'icon-sm'),
-        'הזז למטה',
-      ),
-      h(
-        'button.btn.btn-danger',
-        {
-          type: 'button',
-          onclick: () => removePoint(p),
-        },
-        icon('trash-2', 'icon-sm'),
-        'הסר',
       ),
     ),
   );
@@ -1311,7 +1277,7 @@ function openShared({ points, routes }) {
 function init() {
   document.documentElement.lang = getLang();
   document.documentElement.dir = getLang() === 'he' ? 'rtl' : 'ltr';
-  document.title = t('ממיר נ.צ.');
+  document.title = t('מפה טקטית');
   translateDom(document.body);
   applyTheme();
   renderFormats();
