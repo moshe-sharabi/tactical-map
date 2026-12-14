@@ -255,7 +255,7 @@ export default {
   'סוף {name}': 'end {name}',
   '{n} צירים ברצף: {list}': '{n} routes in a row: {list}',
   ' ← ': ' → ',
-  'הקלטת מסלול': 'Recording track',
+  'הקלטת מסלול': 'Track recording',
   'בטל אחרון': 'Undo last',
   'אופן ציור': 'Drawing mode',
   נקודות: 'Points',

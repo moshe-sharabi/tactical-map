@@ -734,7 +734,8 @@ function routeItem(r) {
           type: 'button',
           'aria-label': t('מחק את {name}', { name: r.name }),
           title: 'מחק',
-          onclick: () => undoable(t('"{name}" נמחק', { name: r.name }), () => setRoutes(state.routes.filter((x) => x.id !== r.id))),
+          onclick: () =>
+            undoable(t('"{name}" נמחק', { name: r.name }), () => setRoutes(state.routes.filter((x) => x.id !== r.id))),
         },
         icon('trash-2'),
       ),
@@ -928,8 +929,7 @@ async function paste() {
     }
     setText(text);
     if (!state.points.length && !state.parsed.unresolved.length) toast('לא זוהו נ.צ. בטקסט שהודבק');
-    else if (state.points.length)
-      toast(plural(state.points.length, 'נמצאה נקודה אחת', 'נמצאו {n} נקודות'));
+    else if (state.points.length) toast(plural(state.points.length, 'נמצאה נקודה אחת', 'נמצאו {n} נקודות'));
   } catch {
     openComposer();
     toast('אין גישה ללוח. לחיצה ארוכה בתיבה ואז "הדבק".');

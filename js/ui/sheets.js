@@ -118,7 +118,7 @@ export function openShareSheet(ctx) {
     return h(
       'section.share-group',
       null,
-      h('div.share-group-head', null, h('h3', { text: `${label} (${list.length})` }), all),
+      h('div.share-group-head', null, h('h3', { text: `${t(label)} (${list.length})` }), all),
       h('ul.share-list', null, ...list),
     );
   };
@@ -134,7 +134,7 @@ export function openShareSheet(ctx) {
           as,
         }),
     });
-    b.append(icon(as === 'link' ? 'share-2' : 'file-up'), text);
+    b.append(icon(as === 'link' ? 'share-2' : 'file-up'), t(text));
     buttons.push(b);
     return b;
   };

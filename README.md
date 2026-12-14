@@ -5,7 +5,7 @@
 **Live:** https://moshe-sharabi.github.io/tactical-map/
 
 Paste a message, a coordinate or a map link, and get every point in it converted to the format you need,
-on a map, with the "Bereshit map" polygons that contain it. Built for phones in the field; the UI is in Hebrew (RTL).
+on a map, with the "Bereshit map" polygons that contain it. Built for phones in the field; the UI is in Hebrew (RTL), with an English option (LTR) in the menu.
 
 Everything runs in the browser, on static GitHub Pages. Nothing you paste leaves the device; the only network
 requests are map tiles and, when a point is expanded, its elevation.
@@ -117,6 +117,15 @@ Playwright version), set `PW_CHROMIUM_PATH` to its executable.
 
 The site is plain static files and native ES modules, with no build step; GitHub Pages serves `main` as is.
 
+### Interface language
+
+The interface is written in Hebrew, and each Hebrew string is its own key. `js/i18n/en.js` maps it to English.
+Fixed strings passed to `h()` (text, title, aria-label, placeholder) and to `toast()` are translated as they are
+drawn; strings with values use `t('{n} נקודות', { n })`, `plural()` and `joinAnd()`. The static markup in
+`index.html` is translated once at start. Choosing a language in the menu saves it and reloads the page, which
+then runs left to right. User data (point and route names, messages) is never translated. A unit test fails
+when a Hebrew string in the code or in `index.html` has no English entry, or an entry loses a placeholder.
+
 ### Project layout
 
 ```
@@ -136,6 +145,7 @@ js/core/                   DOM-free logic, unit tested
   route.js                 drawn routes: legs, freehand simplification, link encoding
   nav.js                   navigation: heading from compass and GPS, route progress, track recording
   worker.js                the Cloudflare Worker's address, short link resolving
+js/i18n/                   interface language: i18n.js (t, plural, joinAnd) and en.js, the English dictionary
 js/geo/                    geodesy: transverse Mercator, UTM, ITM, MGRS, DMS, geohash, distances
 data/bereshit-polygons.js  Bereshit map polygons
 assets/                    fonts (IBM Plex, OFL), icons (Lucide, ISC), app icons

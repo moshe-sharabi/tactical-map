@@ -538,7 +538,12 @@ export function createNavigator(o) {
   return {
     /** @param {{ name: string, lat: number, lon: number }} p */
     toPoint(p, me) {
-      start({ title: t('ניווט אל {name}', { name: p.name }), goalName: p.name, target: { lat: p.lat, lon: p.lon }, me });
+      start({
+        title: t('ניווט אל {name}', { name: p.name }),
+        goalName: p.name,
+        target: { lat: p.lat, lon: p.lon },
+        me,
+      });
     },
     /**
      * Along a route, and on along the routes that continue it (see chainRoutes).
@@ -556,9 +561,7 @@ export function createNavigator(o) {
         me,
       });
       if (chain.length > 1)
-        o.notify(
-          t('{n} צירים ברצף: {list}', { n: chain.length, list: chain.map((c) => c.route.name).join(t(' ← ')) }),
-        );
+        o.notify(t('{n} צירים ברצף: {list}', { n: chain.length, list: chain.map((c) => c.route.name).join(t(' ← ')) }));
     },
     /** Following and recording, with no target. */
     record() {

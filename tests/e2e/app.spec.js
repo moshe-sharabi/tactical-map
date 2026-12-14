@@ -1138,3 +1138,67 @@ test('tap a route’s name to rename it; its actions are buttons', async ({ page
   await page.locator('#toast').getByRole('button', { name: 'בטל' }).click();
   await expect(page.locator('li.route .route-name')).toHaveText('דרך חדשה');
 });
+
+/* ------------------------------------- English ------------------------------------- */
+
+/** Visible Hebrew text and labels, other than the word for Hebrew in the language choice. */
+const visibleHebrew = (page) =>
+  page.evaluate(() => {
+    const he = /[֐-׿]/;
+    const out = new Set();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode())
+      if (n.parentElement?.offsetParent && he.test(n.nodeValue)) out.add(n.nodeValue.trim());
+    for (const el of document.querySelectorAll('[title], [aria-label], [placeholder]'))
+      for (const a of ['title', 'aria-label', 'placeholder'])
+        if (he.test(el.getAttribute(a) || '')) out.add(`${a}: ${el.getAttribute(a)}`);
+    out.delete('עברית');
+    return [...out];
+  });
+
+test('the menu switches the interface to English, left to right, and back', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('[data-action="menu"]').first().click();
+  await page.getByRole('button', { name: 'English' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  await expect(page).toHaveTitle('Coordinate Converter');
+
+  await enter(page, '1 - Spring\n724021/547439\n\n2 - Hill\n716912/549590');
+  await expect(page.locator('#pointsView .point')).toHaveCount(2);
+  await expect(page.locator('#drawer')).toContainText('2 points');
+  expect(await visibleHebrew(page)).toEqual([]);
+
+  await page.locator('[data-action="menu"]').first().click();
+  await expect(page.locator('#sheet')).toContainText('Supported formats');
+  expect(await visibleHebrew(page)).toEqual([]);
+  await page.getByRole('button', { name: 'עברית' }).click();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('#drawer')).toContainText('2 נקודות');
+});
+
+test('in English, the share, export and layer screens have no Hebrew left', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('tm.settings', JSON.stringify({ lang: 'en' })));
+  await page.goto('/#r=' + encodeURIComponent('Road') + '~' + encodeURIComponent('_p~iF~ps|U_ulLnnqC') + '!2');
+  await page.reload();
+  await enter(page, '1 - Spring\n724021/547439');
+  await expect(page.locator('li.route')).toContainText('Road');
+  await page.locator('.route-swatch-btn').click();
+  await page.locator('li.route').getByRole('button', { name: 'Legs' }).click();
+  expect(await visibleHebrew(page)).toEqual([]);
+
+  await page.locator('[data-action="share"]').first().click();
+  await expect(page.locator('#sheet')).toContainText('Share link');
+  expect(await visibleHebrew(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+
+  await page.locator('[data-action="export"]').first().click();
+  await expect(page.locator('#sheet')).toContainText('Export');
+  expect(await visibleHebrew(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+
+  await openMap(page);
+  await page.locator('[data-map="layers"]').click();
+  await expect(page.locator('#layersPanel')).toContainText('Base map');
+  expect(await visibleHebrew(page)).toEqual([]);
+});
