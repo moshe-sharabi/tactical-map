@@ -1,5 +1,7 @@
 /** Small DOM helpers. All text goes through textContent; no HTML strings from user data. */
 
+import { VERSION } from '../version.js';
+
 /** @param {string} id */
 export const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -36,7 +38,9 @@ export function icon(name, cls = '') {
   svg.setAttribute('class', `icon ${cls}`.trim());
   svg.setAttribute('aria-hidden', 'true');
   const use = document.createElementNS(SVG_NS, 'use');
-  use.setAttribute('href', `assets/icons.svg#${name}`);
+  // The version in the URL makes a browser that kept an older sprite in memory load the new one,
+  // so icons added in a release show right away (the service worker ignores the query offline).
+  use.setAttribute('href', `assets/icons.svg?v=${VERSION}#${name}`);
   svg.append(use);
   return svg;
 }

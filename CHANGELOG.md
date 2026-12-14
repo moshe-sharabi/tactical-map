@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.1]
+
+### Fixed
+
+- Icons added in a release (navigation, colour, segments, continue drawing) could stay blank until the app
+  was fully restarted, because the browser kept the old icon sheet in memory. The icon sheet's URL now
+  carries the version.
+- Five icons (menu, pin, drag handle, up, down) were defined twice, once inside a comment.
+- More space between a route or point name and its pencil (the gap never applied before).
+
 ## [3.3.0]
 
 ### Added
