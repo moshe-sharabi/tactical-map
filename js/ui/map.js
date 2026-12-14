@@ -880,6 +880,13 @@ export function createMap(options) {
     refreshFormat: renderPin,
     clearSelection,
     setRoutes: (routes) => routeTool.setRoutes(routes),
+    /** The Leaflet map, for the navigation layer. */
+    leaflet: map,
+    centerOn,
+    /** Turns "my location" off (navigation shows the position itself). */
+    stopLocate() {
+      if (watchId != null) toggleLocate();
+    },
     /** Continues drawing a route (or starts a new one without an id). */
     drawRoute: (id) => routeTool.start(id),
     focusRoute: (id) => routeTool.focus(id),

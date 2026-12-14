@@ -103,7 +103,10 @@ The map is the whole screen; everything else floats over it.
    share, export), _half_ and _full_. Drag or tap its head to move it; arrow keys on the grip. Inside:
    the target format (`UTM` and `Google` as buttons, the rest in a list), the points (ruled list,
    with a drag handle to reorder) and the routes.
-5. **Pin mode:** a crosshair fixed in the middle of the uncovered part of the map, with its coordinate live
+5. **Navigation:** a panel takes the search bar's place: the target, the distance (large, mono), an arrow on a
+   dial (relative to the heading; north-up with a dashed dial when there is no heading), the heading source
+   and its warnings in `--danger`, and record / follow buttons. The drawer drops to its summary line.
+6. **Pin mode:** a crosshair fixed in the middle of the uncovered part of the map, with its coordinate live
    in the readout; the map moves under it and "נעץ כאן" adds a point.
 
 The part of the map left uncovered (below the search bar, beside the tools, above the drawer) is the map's

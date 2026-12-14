@@ -53,6 +53,11 @@ requests are map tiles and, when a point is expanded, its elevation.
   while drawing. Each route shows its length and every leg's distance and bearing; routes can be renamed,
   recoloured, reversed, continued and deleted, and they go into share links, KML/GPX/GeoJSON files (colour and
   direction included) and the map image.
+- **Navigation** to a point or along a route: distance, an arrow to the target, bearing, time and speed; the
+  next vertex and an off-route alarm along a route. The heading is the compass (true north), and the GPS course
+  while moving when the compass is missing, not permitted or wrong; the panel shows which one is used. Record the
+  way walked as a route. The screen stays on. Works while the page is open in front (browsers stop location in
+  the background).
 - **Map image:** mark a rectangle (drag, or tap two corners), or frame the current view or the points, then
   download or share a JPEG/PNG at a chosen quality, with an estimated file size for each. The image has the
   points with their names and coordinates, optional UTM or ITM grid, Bereshit polygons, route, scale bar,
@@ -116,7 +121,7 @@ The site is plain static files and native ES modules, with no build step; GitHub
 index.html                 page markup
 css/app.css                styles and design tokens (see docs/DESIGN.md)
 js/app.js                  controller: state, rendering, actions
-js/ui/                     DOM code: map, route drawing, map image, sheets, storage, feedback, DOM helpers
+js/ui/                     DOM code: map, route drawing, navigation, map image, sheets, storage, feedback, DOM helpers
 js/core/                   DOM-free logic, unit tested
   parse.js                 finds coordinates in text and names them
   links.js                 reads map links
@@ -127,6 +132,7 @@ js/core/                   DOM-free logic, unit tested
   io.js                    import and export (KML, GPX, GeoJSON, CSV, .pr)
   share.js                 share links
   route.js                 drawn routes: legs, freehand simplification, link encoding
+  nav.js                   navigation: heading from compass and GPS, route progress, track recording
   worker.js                the Cloudflare Worker's address, short link resolving
 js/geo/                    geodesy: transverse Mercator, UTM, ITM, MGRS, DMS, geohash, distances
 data/bereshit-polygons.js  Bereshit map polygons

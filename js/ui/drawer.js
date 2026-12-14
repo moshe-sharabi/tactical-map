@@ -28,9 +28,8 @@ export function createDrawer(o) {
     const appH = o.app.clientHeight;
     const peek = o.head.offsetHeight + parseFloat(getComputedStyle(o.drawer).paddingBottom || '0');
     const gap = wide.matches ? 24 : 0;
-    const top = wide.matches
-      ? o.topBar.getBoundingClientRect().bottom + 12
-      : o.topBar.getBoundingClientRect().bottom + 8;
+    const bar = (typeof o.topBar === 'function' ? o.topBar() : o.topBar).getBoundingClientRect();
+    const top = wide.matches ? bar.bottom + 12 : bar.bottom + 8;
     const full = Math.max(peek, appH - top - gap / 2);
     const half = Math.min(full, Math.max(peek, Math.round(appH * (wide.matches ? 0.55 : 0.48))));
     return { peek, half, full };

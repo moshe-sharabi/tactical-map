@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.0]
+
+### Added
+
+- Navigation to a point ("נווט" in its details) or along a route ("נווט" in the routes list): distance, an arrow
+  to the target, bearing, time to arrive and speed, in a panel at the top. Along a route: the next vertex,
+  what is left, and an alarm (vibration and a message) after a few fixes off the route, with the side and the
+  distance. A two-way route starts from its end nearer to you.
+- The heading comes from the compass, corrected to true north. While moving, the GPS course takes over when
+  there is no compass, no permission for it (iPhone asks; a button asks again), its accuracy is poor, or it
+  keeps disagreeing with the way you actually move (a magnet, a vehicle, no calibration). The panel always
+  says which source is used, and warns when the compass is missing, denied or suspect.
+- Record the way you walk ("הקלט מסלול" while navigating, or from the menu): saved as a directed route when
+  you stop, and kept even if the page was closed while recording.
+- The screen stays on while navigating, where the browser allows it.
+
+### Fixed
+
+- Messages (toasts) on phones showed at the top over the search bar instead of above the drawer.
+
 ## [3.1.0]
 
 ### Added
