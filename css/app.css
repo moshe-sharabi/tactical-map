@@ -1080,6 +1080,24 @@ button { cursor: pointer; }
 .route-row { display: flex; align-items: center; gap: 10px; }
 .route-swatch { width: 18px; height: 4px; border-radius: 2px; background: var(--swatch, var(--route)); flex: none; }
 [data-theme='night'] .route-swatch { background: var(--route); }
+/* The colour mark is a button: a 36px target around the small line, and a ring while its colours are open. */
+.route-swatch-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-block: -8px;
+  margin-inline: -8px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+.route-swatch-btn .route-swatch { width: 20px; height: 6px; border-radius: 3px; }
+.route-swatch-btn:hover,
+.route-swatch-btn[aria-expanded='true'] { background: var(--surface-2); }
 
 /* Route colour choice */
 .color-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
