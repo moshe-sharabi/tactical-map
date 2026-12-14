@@ -385,3 +385,143 @@ test('map image: a finger drag marks the area on a phone', async ({ page }) => {
   await touchDrag(page, page.locator('#map'), path);
   await expect(page.locator('#sheet').getByRole('heading', { name: 'צילום מפה' })).toBeVisible();
 });
+
+/* --------------------------------- routes --------------------------------- */
+
+async function tapMap(page, fractions) {
+  const mapEl = page.locator('#map');
+  const box = await mapEl.boundingBox();
+  for (const [x, y] of fractions) {
+    await mapEl.click({ position: { x: x * box.width, y: y * box.height } });
+    await page.waitForTimeout(350); // keep taps apart, or Leaflet reads two as a double-click zoom
+  }
+}
+
+const readout = (page) => page.locator('#mapReadout');
+
+async function showList(page) {
+  if (isMobile(page)) await page.getByRole('tab', { name: /נקודות/ }).click();
+}
+
+test('route: tap vertices, undo one, finish, and see its legs in the list', async ({ page }) => {
+  await serveTiles(page);
+  await enter(page, 'כינוס 724021/547439');
+  await openMap(page);
+  await page.locator('[data-map="draw"]').click();
+  await expect(page.locator('[data-map="draw"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(readout(page)).toContainText('ציר 1');
+  await expect(readout(page).getByRole('button', { name: 'סיום' })).toBeDisabled();
+
+  await tapMap(page, [
+    [0.3, 0.3],
+    [0.6, 0.35],
+    [0.6, 0.7],
+    [0.2, 0.8],
+  ]);
+  await expect(readout(page)).toContainText('3 מקטעים');
+  await readout(page).getByRole('button', { name: 'בטל אחרון' }).click();
+  await expect(readout(page)).toContainText('2 מקטעים');
+  await readout(page).getByRole('button', { name: 'סיום' }).click();
+  await expect(page.locator('[data-map="draw"]')).toHaveAttribute('aria-pressed', 'false');
+
+  await showList(page);
+  const route = page.locator('li.route');
+  await expect(route).toHaveCount(1);
+  await expect(route.locator('.route-name')).toHaveText('ציר 1');
+  await expect(route.locator('.route-meta')).toContainText('2 מקטעים');
+  await route.getByRole('button', { name: 'מקטעים' }).click();
+  await expect(route.locator('.route-legs li')).toHaveCount(2);
+  await expect(route.locator('.route-legs li').first()).toContainText(/\d+°/);
+
+  await route.getByRole('button', { name: 'שנה שם' }).click();
+  await route.locator('.route-name-input').fill('ציר צפוני');
+  await route.locator('.route-name-input').press('Enter');
+  await expect(route.locator('.route-name')).toHaveText('ציר צפוני');
+
+  // Kept across a reload.
+  await page.reload();
+  await showList(page);
+  await expect(page.locator('li.route .route-name')).toHaveText('ציר צפוני');
+});
+
+test('route: freehand with a finger on a phone', async ({ page }) => {
+  test.skip(!isMobile(page), 'touch only');
+  await serveTiles(page);
+  await openMap(page);
+  await page.locator('[data-map="draw"]').click();
+  await readout(page).getByRole('button', { name: 'חופשי' }).click();
+  await expect(page.locator('#map')).toHaveClass(/is-drawing/);
+  // A wavy stroke: many samples, simplified to a handful of vertices.
+  const stroke = Array.from({ length: 40 }, (_, i) => [0.15 + i * 0.018, 0.4 + Math.sin(i / 4) * 0.12]);
+  await touchDrag(page, page.locator('#map'), stroke);
+  await expect(readout(page)).toContainText('מקטעים');
+  await readout(page).getByRole('button', { name: 'סיום' }).click();
+  await expect(page.locator('#map')).not.toHaveClass(/is-drawing/);
+  await showList(page);
+  await expect(page.locator('li.route')).toHaveCount(1);
+  const legs = Number((await page.locator('li.route .route-meta').textContent()).match(/(\d+) מקטעים/)[1]);
+  expect(legs).toBeGreaterThan(2);
+  expect(legs).toBeLessThan(39);
+});
+
+test('route: freehand with a mouse, then share it in a link', async ({ page, context }) => {
+  test.skip(isMobile(page), 'mouse');
+  await serveTiles(page);
+  await page.locator('[data-map="draw"]').click();
+  await readout(page).getByRole('button', { name: 'חופשי' }).click();
+  const box = await page.locator('#map').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);
+  await page.mouse.down();
+  for (let i = 1; i <= 20; i++)
+    await page.mouse.move(box.x + box.width * (0.2 + i * 0.03), box.y + box.height * (0.3 + (i % 5) * 0.02));
+  await page.mouse.up();
+  await readout(page).getByRole('button', { name: 'סיום' }).click();
+  await expect(page.locator('li.route')).toHaveCount(1);
+  const meta = await page.locator('li.route .route-meta').textContent();
+
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(() => delete navigator.share);
+  await page.locator('#shareBtn').click();
+  const shared = await page.evaluate(() => navigator.clipboard.readText());
+  const url = shared.match(/https?:\/\/\S+/)[0];
+  expect(url).toMatch(/#r=/);
+
+  const other = await context.newPage();
+  await other.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
+  await other.goto(url);
+  await expect(other.locator('li.route .route-name')).toHaveText('ציר 1');
+  await expect(other.locator('li.route .route-meta')).toHaveText(meta);
+});
+
+test('route: exported to GPX as a track', async ({ page }) => {
+  await page.goto('/#r=' + encodeURIComponent('דרך') + '~' + encodeURIComponent('_p~iF~ps|U_ulLnnqC'));
+  await showList(page);
+  await expect(page.locator('li.route .route-name')).toHaveText('דרך');
+  await page.locator('#exportBtn').click();
+  await expect(page.getByRole('button', { name: /CSV/ })).toBeDisabled();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: /GPX/ }).click();
+  const gpx = await readFile(await (await download).path(), 'utf8');
+  expect(gpx).toContain('<trk><name>דרך</name>');
+  expect(gpx).toContain('<trkpt lat="40.7000000" lon="-120.9500000"/>');
+});
+
+test('route: drawn into the map image', async ({ page }) => {
+  await serveTiles(page);
+  const route = [
+    [31.77, 35.22],
+    [31.78, 35.23],
+    [31.775, 35.24],
+  ];
+  const { encodeCoords } = await import('../../js/core/route.js');
+  await page.goto('/#r=' + encodeURIComponent('דרך') + '~' + encodeURIComponent(encodeCoords(route)));
+  await openMap(page);
+  await page.locator('[data-map="snapshot"]').click();
+  await page.getByRole('button', { name: 'כל התצוגה' }).click();
+  const sheet = page.locator('#sheet');
+  await expect(sheet.getByLabel('צירים (1)')).toBeChecked();
+  const download = page.waitForEvent('download');
+  await sheet.getByRole('button', { name: 'הורד תמונה' }).click();
+  await download;
+  await expect(sheet.locator('.snapshot-progress')).toContainText('מוכן');
+});

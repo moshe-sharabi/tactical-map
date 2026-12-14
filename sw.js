@@ -22,6 +22,8 @@ const APP_SHELL = [
   'js/core/points.js',
   'js/core/share.js',
   'js/core/worker.js',
+  'js/core/route.js',
+  'js/ui/route-draw.js',
   'js/geo/angles.js',
   'js/geo/itm.js',
   'js/geo/measure.js',

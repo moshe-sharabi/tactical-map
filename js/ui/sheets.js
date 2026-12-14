@@ -58,7 +58,8 @@ export function openExportSheet(ctx) {
       null,
       h(
         'button',
-        { type: 'button', onclick: () => ctx.onExport(id) },
+        // CSV and the Evo prescription hold points only.
+        { type: 'button', disabled: !ctx.count && !e.routes, onclick: () => ctx.onExport(id) },
         icon('download'),
         h('span', { text: e.label }),
         h('span.tag', { text: `.${e.extension}` }),
@@ -67,7 +68,7 @@ export function openExportSheet(ctx) {
     ),
   );
   openSheet(
-    `ייצוא ${ctx.count} נקודות`,
+    `ייצוא ${[ctx.count ? `${ctx.count} נקודות` : '', ctx.routes ? (ctx.routes === 1 ? 'ציר אחד' : `${ctx.routes} צירים`) : ''].filter(Boolean).join(' ו')}`,
     h('ul.menu-list', null, ...items),
     h('h3', { text: 'טעינת קובץ מרשם לשלט Evo' }),
     h('p', {
@@ -265,6 +266,10 @@ export function openHelpSheet() {
     h('h3', { text: 'קישורים מקוצרים' }),
     h('p', {
       text: 'קישורי maps.app.goo.gl נפתחים אוטומטית (צריך חיבור לאינטרנט). אם הקישור לא נפתח, פתח אותו בדפדפן, העתק את הכתובת המלאה והדבק אותה כאן.',
+    }),
+    h('h3', { text: 'ציור ציר' }),
+    h('p', {
+      text: 'בכפתור העיפרון שבמפה: "נקודות" מוסיף נקודה בכל הקשה, ו"חופשי" מצייר בגרירת אצבע (שתי אצבעות עדיין מזיזות ומגדילות). הציר נשמר עם אורך, מרחק וכיוון לכל מקטע, עובר בקישור השיתוף, בייצוא KML/GPX/GeoJSON ובצילום המפה.',
     }),
   );
 }

@@ -29,6 +29,7 @@ function intersects(poly, b) {
  * @param {number} ctx.viewZoom
  * @param {{ source: object, overlays: object[], polygons: object[], route: boolean }} ctx.map  from map.snapshotContext()
  * @param {Array<{index: number, name: string, lat: number, lon: number}>} ctx.points
+ * @param {import('../core/route.js').Route[]} [ctx.routes]  drawn routes
  * @param {(p: {lat: number, lon: number}) => string} ctx.describe
  * @param {string} ctx.fileName  without extension
  * @param {() => void} ctx.onClose
@@ -41,11 +42,20 @@ export function openSnapshotSheet(ctx) {
     (p) => p.lat >= bounds.south && p.lat <= bounds.north && p.lon >= bounds.west && p.lon <= bounds.east,
   );
   const polygons = map.polygons.filter((poly) => intersects(poly, bounds));
+  const routes = (ctx.routes || []).filter((r) =>
+    intersects({ coordinates: r.coords.map(([lat, lon]) => [lon, lat]) }, bounds),
+  );
 
   // The caption strip's height depends on the final width; estimate it with a generous width.
   const options = qualityOptions(bounds, map.source, ctx.viewZoom, footerHeight(4000));
   let quality = defaultQuality(options, ctx.viewZoom);
-  const state = { points: true, grid: 'none', polygons: polygons.length > 0, route: map.route };
+  const state = {
+    points: true,
+    grid: 'none',
+    polygons: polygons.length > 0,
+    route: map.route,
+    routes: routes.length > 0,
+  };
   let controller = null;
 
   const qualityList = h(
@@ -115,6 +125,7 @@ export function openSnapshotSheet(ctx) {
         points: state.points ? ctx.points : [],
         polygons: state.polygons ? polygons : [],
         route: state.route,
+        routes: state.routes ? routes : [],
         grid: state.grid === 'none' ? null : state.grid,
         describe: ctx.describe,
         caption: {
@@ -206,6 +217,7 @@ export function openSnapshotSheet(ctx) {
       check(inArea.length ? `נקודות עם שם ונ.צ. (${inArea.length})` : 'נקודות עם שם ונ.צ.', 'points'),
       check(polygons.length ? `פוליגוני בראשית (${polygons.length})` : 'פוליגוני בראשית', 'polygons', !polygons.length),
       check('קו בין הנקודות', 'route', ctx.points.length < 2),
+      check(routes.length ? `צירים (${routes.length})` : 'צירים', 'routes', !routes.length),
       gridSelect,
     ),
     h('p.snapshot-note', {
