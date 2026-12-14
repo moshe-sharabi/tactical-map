@@ -4,7 +4,18 @@
  * (finger or mouse). Freehand turns map panning off; two fingers still pinch-zoom.
  */
 import { formatDistance } from '../geo/measure.js';
-import { MAX_LABELED_LEGS, newRouteId, nextRouteName, routeLegs, routeLength, simplify } from '../core/route.js';
+import {
+  MAX_LABELED_LEGS,
+  ROUTE_COLORS,
+  arrowsAlong,
+  newRouteId,
+  nextRouteColor,
+  nextRouteName,
+  routeColor,
+  routeLegs,
+  routeLength,
+  simplify,
+} from '../core/route.js';
 import { h } from './dom.js';
 
 /** Freehand samples closer than this on screen are skipped. */
@@ -15,6 +26,35 @@ const SMOOTH_PX = 2;
 const SNAP_PX = 20;
 /** Legs shorter than this on screen get no distance label (they would pile up). */
 const LABEL_MIN_PX = 90;
+/** Screen distance between direction arrows on a directed route. */
+const ARROW_SPACING_PX = 110;
+
+/**
+ * A row of route colour swatches.
+ * @param {string} current  hex of the chosen colour
+ * @param {(hex: string) => void} onPick
+ */
+export function colorSwatches(current, onPick) {
+  const row = h(
+    'div.color-swatches',
+    { role: 'radiogroup', 'aria-label': 'צבע הציר' },
+    ...ROUTE_COLORS.map((c) =>
+      h('button.swatch', {
+        type: 'button',
+        role: 'radio',
+        title: c.name,
+        'aria-label': c.name,
+        'aria-checked': String(c.hex === current),
+        style: `--swatch: ${c.hex}`,
+        onclick: () => {
+          for (const b of row.children) b.setAttribute('aria-checked', String(b.title === c.name));
+          onPick(c.hex);
+        },
+      }),
+    ),
+  );
+  return row;
+}
 
 /**
  * @param {object} o
@@ -34,12 +74,14 @@ export function createRouteTool(o) {
 
   /** @type {import('../core/route.js').Route[]} */
   let routes = [];
-  let draft = null; // { id, name, coords, steps: number[] } steps = coords.length before each action
+  let draft = null; // { id, name, color, coords, steps: number[] } steps = coords.length before each action
   let mode = 'tap';
   let stroke = null; // { pointerId, coords, line, x, y }
   const pointers = new Set();
 
-  const color = () => o.cssVar('--route') || o.cssVar('--signal');
+  // The red night theme keeps every line in its one colour.
+  const color = (route) =>
+    document.documentElement.dataset.theme === 'night' ? o.cssVar('--route') : routeColor(route);
 
   function label(html) {
     return L.divIcon({ className: '', html: `<span class="measure-label">${html}</span>`, iconSize: null });
@@ -48,15 +90,34 @@ export function createRouteTool(o) {
   const escapeHtml = (s) =>
     s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-  function drawLine(target, coords, { interactive = false, dashed = false } = {}) {
-    L.polyline(coords, { color: '#ffffff', weight: 7, opacity: 0.75, interactive: false }).addTo(target);
-    return L.polyline(coords, {
-      color: color(),
+  /** Arrows along a directed route, spaced on screen (so redrawn on zoom). */
+  function drawArrows(target, route) {
+    if (!route.directed || route.coords.length < 2) return;
+    const points = route.coords.map((c) => map.latLngToLayerPoint(c));
+    for (const a of arrowsAlong(points, ARROW_SPACING_PX)) {
+      L.marker(map.layerPointToLatLng([a.x, a.y]), {
+        interactive: false,
+        keyboard: false,
+        icon: L.divIcon({
+          className: 'route-arrow',
+          iconSize: [22, 22],
+          html: `<svg viewBox="0 0 16 16" style="transform: rotate(${a.angle.toFixed(1)}deg)"><path d="M3 2 L14 8 L3 14 L6 8 Z" fill="${color(route)}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+        }),
+      }).addTo(target);
+    }
+  }
+
+  function drawLine(target, route, { interactive = false, dashed = false } = {}) {
+    L.polyline(route.coords, { color: '#ffffff', weight: 7, opacity: 0.75, interactive: false }).addTo(target);
+    const line = L.polyline(route.coords, {
+      color: color(route),
       weight: 4,
       opacity: 0.95,
       dashArray: dashed ? '8 6' : undefined,
       interactive,
     }).addTo(target);
+    drawArrows(target, route);
+    return line;
   }
 
   function drawLegLabels(target, coords) {
@@ -76,7 +137,7 @@ export function createRouteTool(o) {
     for (const c of coords)
       L.circleMarker(c, {
         radius: 4,
-        color: color(),
+        color: color(draft),
         weight: 2,
         fillColor: o.cssVar('--surface'),
         fillOpacity: 1,
@@ -88,7 +149,7 @@ export function createRouteTool(o) {
     layer.clearLayers();
     for (const r of routes) {
       if (draft && draft.id === r.id) continue;
-      const line = drawLine(layer, r.coords, { interactive: true });
+      const line = drawLine(layer, r, { interactive: true });
       line.on('click', (e) => {
         L.DomEvent.stopPropagation(e);
         if (!draft) showRoute(r.id);
@@ -106,61 +167,97 @@ export function createRouteTool(o) {
   function renderDraft() {
     draftLayer.clearLayers();
     if (!draft) return;
-    if (draft.coords.length > 1) drawLine(draftLayer, draft.coords, { dashed: true });
+    if (draft.coords.length > 1) drawLine(draftLayer, draft, { dashed: true });
     if (draft.coords.length <= 60) vertexDots(draftLayer, draft.coords);
     else vertexDots(draftLayer, [draft.coords[0], draft.coords.at(-1)]);
     drawLegLabels(draftLayer, draft.coords);
     renderReadout();
   }
 
+  // The drawing panel is built once per drawing and then only updated, so typing the name is never
+  // interrupted by a redraw.
+  let panel = null;
+
+  function buildPanel() {
+    const btn = (text, onclick) => h('button.btn-text', { type: 'button', text, onclick });
+    const modeBtn = (id, text) =>
+      h('button.seg', { type: 'button', text, 'data-mode': id, onclick: () => setMode(id) });
+    const nameInput = h('input.route-name-field', {
+      type: 'text',
+      value: draft.name,
+      maxlength: 80,
+      'aria-label': 'שם הציר',
+      enterkeyhint: 'done',
+      onfocus: (e) => e.target.select(),
+      oninput: (e) => (draft.name = e.target.value),
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          e.stopPropagation();
+          e.target.blur();
+        }
+      },
+    });
+    const status = h('div.route-status');
+    const finishBtn = btn('סיום', finish);
+    const undoBtn = btn('בטל אחרון', undo);
+    const modes = h(
+      'div.seg-group',
+      { role: 'group', 'aria-label': 'אופן ציור' },
+      modeBtn('tap', 'נקודות'),
+      modeBtn('free', 'חופשי'),
+    );
+    const directed = h(
+      'label.route-directed',
+      null,
+      h('input', {
+        type: 'checkbox',
+        checked: !!draft.directed,
+        onchange: (e) => {
+          draft.directed = e.target.checked;
+          renderDraft();
+        },
+      }),
+      h('span', { text: 'כיווני' }),
+    );
+    const root = h(
+      'div.route-readout',
+      null,
+      h('div.route-head', null, nameInput, modes),
+      h(
+        'div.route-style',
+        null,
+        colorSwatches(draft.color, (hex) => {
+          draft.color = hex;
+          renderDraft();
+        }),
+        directed,
+      ),
+      status,
+      h('div.readout-actions', null, finishBtn, undoBtn, btn('ביטול', cancel)),
+    );
+    panel = { root, status, finishBtn, undoBtn, modes };
+    o.showReadout(root);
+  }
+
   function renderReadout() {
+    if (!draft) return;
+    if (!panel) buildPanel();
     const legs = routeLegs(draft.coords);
     const last = legs.at(-1);
-    const btn = (text, onclick, extra = {}) => h('button.btn-text', { type: 'button', text, onclick, ...extra });
-    const modeBtn = (id, text) =>
-      h('button.seg', {
-        type: 'button',
-        text,
-        'aria-pressed': String(mode === id),
-        onclick: () => setMode(id),
-      });
-    o.showReadout(
-      h(
-        'div.route-readout',
-        null,
-        h(
-          'div.route-head',
-          null,
-          h('strong', { text: draft.name }),
-          h(
-            'div.seg-group',
-            { role: 'group', 'aria-label': 'אופן ציור' },
-            modeBtn('tap', 'נקודות'),
-            modeBtn('free', 'חופשי'),
-          ),
-        ),
-        h('div', {
-          text: !draft.coords.length
-            ? mode === 'tap'
-              ? 'הקש על המפה נקודה אחר נקודה לאורך הציר'
-              : 'צייר באצבע (או בעכבר) לאורך הציר. שתי אצבעות מזיזות ומגדילות.'
-            : legs.length
-              ? `${formatDistance(routeLength(draft.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}${
-                  last && legs.length <= MAX_LABELED_LEGS
-                    ? ` · אחרון: ${formatDistance(last.distance)}, ${o.bearingText(last.bearing)}`
-                    : ''
-                }`
-              : 'המשך: עוד נקודה',
-        }),
-        h(
-          'div.readout-actions',
-          null,
-          btn('סיום', finish, { disabled: draft.coords.length < 2 }),
-          btn('בטל אחרון', undo, { disabled: !draft.steps.length }),
-          btn('ביטול', cancel),
-        ),
-      ),
-    );
+    panel.status.textContent = !draft.coords.length
+      ? mode === 'tap'
+        ? 'הקש על המפה נקודה אחר נקודה לאורך הציר'
+        : 'צייר באצבע (או בעכבר) לאורך הציר. שתי אצבעות מזיזות ומגדילות.'
+      : legs.length
+        ? `${formatDistance(routeLength(draft.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}${
+            last && legs.length <= MAX_LABELED_LEGS
+              ? ` · אחרון: ${formatDistance(last.distance)}, ${o.bearingText(last.bearing)}`
+              : ''
+          }`
+        : 'המשך: עוד נקודה';
+    panel.finishBtn.disabled = draft.coords.length < 2;
+    panel.undoBtn.disabled = !draft.steps.length;
+    for (const b of panel.modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   }
 
   function showRoute(id) {
@@ -175,6 +272,7 @@ export function createRouteTool(o) {
         h('div', {
           text: `${formatDistance(routeLength(r.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}`,
         }),
+        colorSwatches(routeColor(r), (hex) => recolor(r.id, hex)),
         h(
           'div.readout-actions',
           null,
@@ -194,6 +292,11 @@ export function createRouteTool(o) {
     );
   }
 
+  function recolor(id, hex) {
+    setRoutes(routes.map((r) => (r.id === id ? { ...r, color: hex } : r)));
+    o.onChange(routes);
+  }
+
   function setMode(next) {
     mode = next;
     const free = !!draft && mode === 'free';
@@ -207,8 +310,16 @@ export function createRouteTool(o) {
     o.beforeStart();
     const existing = id && routes.find((r) => r.id === id);
     draft = existing
-      ? { id: existing.id, name: existing.name, coords: existing.coords.slice(), steps: [] }
-      : { id: newRouteId(routes), name: nextRouteName(routes), coords: [], steps: [] };
+      ? {
+          id: existing.id,
+          name: existing.name,
+          color: routeColor(existing),
+          directed: !!existing.directed,
+          coords: existing.coords.slice(),
+          steps: [],
+        }
+      : { id: newRouteId(routes), name: nextRouteName(routes), color: nextRouteColor(routes), coords: [], steps: [] };
+    panel = null;
     o.button.setAttribute('aria-pressed', 'true');
     mapEl.style.cursor = 'crosshair';
     setMode(mode);
@@ -217,6 +328,7 @@ export function createRouteTool(o) {
 
   function stop() {
     draft = null;
+    panel = null;
     stroke = null;
     mapEl.classList.remove('is-drawing');
     mapEl.style.cursor = '';
@@ -228,7 +340,9 @@ export function createRouteTool(o) {
 
   function finish() {
     if (!draft || draft.coords.length < 2) return;
-    const saved = { id: draft.id, name: draft.name, coords: draft.coords };
+    const name = draft.name.trim().slice(0, 80) || nextRouteName(routes.filter((r) => r.id !== draft.id));
+    const saved = { id: draft.id, name, color: draft.color, coords: draft.coords };
+    if (draft.directed) saved.directed = true;
     const i = routes.findIndex((r) => r.id === saved.id);
     routes = i >= 0 ? routes.map((r, j) => (j === i ? saved : r)) : [...routes, saved];
     stop();
@@ -296,7 +410,7 @@ export function createRouteTool(o) {
     const joined = draft.coords.length ? [draft.coords.at(-1), ...stroke.coords] : stroke.coords;
     if (joined.length < 2) return;
     if (stroke.line) stroke.line.setLatLngs(joined);
-    else stroke.line = L.polyline(joined, { color: color(), weight: 4, interactive: false }).addTo(draftLayer);
+    else stroke.line = L.polyline(joined, { color: color(draft), weight: 4, interactive: false }).addTo(draftLayer);
   });
 
   const endStroke = (e) => {

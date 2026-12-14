@@ -99,10 +99,10 @@ export const BASE_SOURCES = [
     imagery: true,
     note: 'צילום ממועד אחר, טוב להשוואה',
   },
-  govmap('govmap-ortho', 'תצלום אוויר', 'tms/orto2025me_update', 'jpg', {
+  govmap('govmap-latest', 'תצלום אוויר עדכני', 'latest', 'jpg', {
     group: 'main',
     maxNativeZoom: 20,
-    note: 'עדכני (2025), חד במיוחד',
+    note: '2026, ו-2025 איפה שעוד אין 2026 חד',
   }),
   govmap('govmap', 'מפת רחובות', 'backgroundMaps/streets_and_buildings_6_2026', 'png', {
     group: 'main',
@@ -202,7 +202,12 @@ export const BASE_SOURCES = [
   govmap('govmap-2026', 'תצלום אוויר 2026', 'tms/orto2026me', 'jpg', {
     group: 'more',
     maxNativeZoom: 20,
-    note: 'החדש ביותר, עדיין לא בכל הארץ',
+    note: 'בלבד: בדרום עוד אין, ובחלק מהצפון מטושטש',
+  }),
+  govmap('govmap-ortho', 'תצלום אוויר 2025', 'tms/orto2025me_update', 'jpg', {
+    group: 'more',
+    maxNativeZoom: 20,
+    note: 'כל הארץ, חד',
   }),
   govmap('govmap-cir', 'תצלום אינפרא-אדום 2025', 'tms/orto2025me_cir', 'jpg', {
     group: 'more',
@@ -241,7 +246,14 @@ export const BASE_SOURCES = [
   },
 ];
 
-/** Transparent layers drawn over the base map. */
+const WAYMARKED = '© waymarkedtrails.org, OpenStreetMap (CC-BY-SA)';
+const ESRI_REFERENCE = 'https://server.arcgisonline.com/ArcGIS/rest/services';
+
+/**
+ * Transparent layers drawn over the base map, all listed in the layers menu. `opacity` (default 1)
+ * applies on the map and in the map image.
+ * @type {Array<MapSource & { opacity?: number }>}
+ */
 export const OVERLAY_SOURCES = [
   {
     id: 'hiking',
@@ -252,24 +264,79 @@ export const OVERLAY_SOURCES = [
     url: 'https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png',
     maxNativeZoom: 18,
     minZoom: 5,
-    attribution: '© waymarkedtrails.org, OpenStreetMap (CC-BY-SA)',
+    attribution: WAYMARKED,
   },
-  govmap('govmap-labels', 'שמות וכבישים של GovMap', 'backgroundMaps/labels_and_line_6_2026', 'png', {
-    group: 'more',
+  {
+    id: 'mtb',
+    name: 'שבילי אופני שטח',
+    provider: 'Waymarked Trails',
+    group: 'main',
+    scheme: 'xyz',
+    url: 'https://tile.waymarkedtrails.org/mtb/{z}/{x}/{y}.png',
+    maxNativeZoom: 18,
+    minZoom: 5,
+    attribution: WAYMARKED,
+  },
+  {
+    id: 'cycling',
+    name: 'מסלולי אופניים',
+    provider: 'Waymarked Trails',
+    group: 'main',
+    scheme: 'xyz',
+    url: 'https://tile.waymarkedtrails.org/cycling/{z}/{x}/{y}.png',
+    maxNativeZoom: 18,
+    minZoom: 5,
+    attribution: WAYMARKED,
+  },
+  {
+    id: 'google-labels',
+    name: 'כבישים ושמות',
+    provider: 'Google',
+    group: 'main',
+    scheme: 'xyz',
+    url: 'https://mt{s}.google.com/vt/lyrs=h&x={x}&y={y}&z={z}&hl=iw',
+    subdomains: '01',
+    maxNativeZoom: 19,
+    attribution: '© Google',
+    note: 'טוב מעל תצלום אוויר',
+  },
+  govmap('govmap-labels', 'כבישים ושמות', 'backgroundMaps/labels_and_line_6_2026', 'png', {
+    group: 'main',
     maxNativeZoom: 19,
     minZoom: 7,
     imagery: false,
   }),
   {
-    id: 'mtb',
-    name: 'שבילי אופניים',
-    provider: 'Waymarked Trails',
-    group: 'more',
+    id: 'esri-transport',
+    name: 'כבישים',
+    provider: 'Esri',
+    group: 'main',
     scheme: 'xyz',
-    url: 'https://tile.waymarkedtrails.org/mtb/{z}/{x}/{y}.png',
-    maxNativeZoom: 18,
-    minZoom: 5,
-    attribution: '© waymarkedtrails.org, OpenStreetMap (CC-BY-SA)',
+    url: `${ESRI_REFERENCE}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`,
+    maxNativeZoom: 16,
+    attribution: '© Esri',
+  },
+  {
+    id: 'esri-places',
+    name: 'גבולות ושמות מקומות',
+    provider: 'Esri',
+    group: 'main',
+    scheme: 'xyz',
+    url: `${ESRI_REFERENCE}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`,
+    maxNativeZoom: 16,
+    attribution: '© Esri',
+  },
+  {
+    id: 'hillshade',
+    name: 'הצללת תבליט',
+    provider: 'Esri',
+    group: 'main',
+    scheme: 'xyz',
+    url: `${ESRI_REFERENCE}/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}`,
+    maxNativeZoom: 16,
+    opacity: 0.35,
+    attribution: '© Esri',
+    note: 'מבליט הרים וערוצים',
   },
 ];
 

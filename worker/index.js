@@ -3,6 +3,7 @@
  *
  *   GET /resolve?url=<short link>  → { url } the full map link behind a maps.app.goo.gl-style short link
  *   GET /govmap/<tile path>        → a GovMap tile, fetched with the Referer the tile hosting requires
+ *   GET /govmap/latest/z/x/y.jpg   → the newest sharp GovMap aerial tile (2026, else 2025)
  */
 import {
   GOVMAP_REFERER,
@@ -13,8 +14,10 @@ import {
   isAllowedCaller,
   isGovmapTilePath,
   isShortHost,
+  latestTilePaths,
   nextHop,
   parseShortLink,
+  pickLatest,
   unwrapConsent,
 } from './lib.js';
 
@@ -71,22 +74,34 @@ async function resolve(link, cors) {
   return json({ url: current.toString() }, 200, cors);
 }
 
-async function govmapTile(path, cors) {
-  if (!isGovmapTilePath(path)) return text('Not found', 404, cors);
+/** @returns {Promise<{ body: ArrayBuffer|null, type: string|null }>} */
+async function fetchGovmap(path) {
   const upstream = await fetch(GOVMAP_UPSTREAM + path, {
     headers: { Referer: GOVMAP_REFERER, 'User-Agent': BROWSER_UA },
     cf: { cacheTtl: TILE_MAX_AGE, cacheEverything: true },
   });
   const body = upstream.ok ? await upstream.arrayBuffer() : null;
   // GovMap answers "no tile here" with 403 or an empty 200.
-  if (!body || body.byteLength === 0) {
+  return { body: body && body.byteLength ? body : null, type: upstream.headers.get('Content-Type') };
+}
+
+async function govmapTile(path, cors) {
+  const latest = latestTilePaths(path);
+  if (!latest && !isGovmapTilePath(path)) return text('Not found', 404, cors);
+  let tile;
+  if (latest) {
+    const [newest, older] = await Promise.all(latest.map(fetchGovmap));
+    const pick = pickLatest(newest.body?.byteLength || 0, older.body?.byteLength || 0);
+    tile = pick === 0 ? newest : pick === 1 ? older : { body: null };
+  } else tile = await fetchGovmap(path);
+  if (!tile.body) {
     return new Response(null, { status: 404, headers: { ...cors, 'Cache-Control': 'public, max-age=86400' } });
   }
-  return new Response(body, {
+  return new Response(tile.body, {
     status: 200,
     headers: {
       ...cors,
-      'Content-Type': upstream.headers.get('Content-Type') || (path.endsWith('.png') ? 'image/png' : 'image/jpeg'),
+      'Content-Type': tile.type || (path.endsWith('.png') ? 'image/png' : 'image/jpeg'),
       'Cache-Control': `public, max-age=${TILE_MAX_AGE}`,
     },
   });

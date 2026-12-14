@@ -301,6 +301,7 @@ button { cursor: pointer; }
 
 .input-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 8px;
@@ -339,6 +340,45 @@ button { cursor: pointer; }
 }
 .segmented button:last-child { border-inline-end: 0; }
 .segmented button[aria-pressed='true'] { background: var(--primary); color: var(--on-primary); }
+
+/* Target format: the two original formats, then the others in a native list (a real <select> laid
+   over the segment, so phones show their own picker). */
+#formats { grid-template-columns: 1fr 1fr 1.4fr; }
+.format-more {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 40px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 500 var(--fs-xs) / 1 var(--font-mono);
+}
+.format-more[aria-pressed='true'] { background: var(--primary); color: var(--on-primary); }
+.format-more select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px; /* no zoom-in on focus in iOS */
+}
+.format-more:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+.reps-more { margin-top: 4px; }
+.reps-more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  list-style: none;
+}
+.reps-more summary::-webkit-details-marker { display: none; }
+.reps-more[open] summary .icon { transform: rotate(180deg); }
 
 /* ---------- Notices ---------- */
 .notice {
@@ -586,6 +626,23 @@ button { cursor: pointer; }
   overscroll-behavior: contain;
 }
 .layer-name { display: grid; line-height: 1.25; }
+.grid-choice { display: flex; gap: 4px; padding: 2px 10px 6px; }
+.layers-panel .grid-choice label { flex: 1; justify-content: center; gap: 6px; min-height: 36px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font: 500 var(--fs-sm) / 1 var(--font-mono); }
+.layers-panel .grid-choice label:has(input:checked) { border-color: var(--ink); background: var(--surface-2); }
+
+/* Coordinate grid values on the map: dark digits with a light halo, readable on photos and maps. */
+.grid-label {
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  transform-origin: center;
+  translate: -50% -50%;
+  font: 600 11px / 1 var(--font-mono);
+  color: #101418;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .layer-name small { font-size: var(--fs-xs); color: var(--ink-2); }
 .layers-more summary {
   display: flex;
@@ -904,7 +961,34 @@ button { cursor: pointer; }
 .routes-title { margin: 0; padding: 14px 16px 6px; font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; }
 .route { border-bottom: 1px solid var(--line); padding: 12px 16px; }
 .route-row { display: flex; align-items: center; gap: 10px; }
-.route-swatch { width: 18px; height: 4px; border-radius: 2px; background: var(--route); flex: none; }
+.route-swatch { width: 18px; height: 4px; border-radius: 2px; background: var(--swatch, var(--route)); flex: none; }
+[data-theme='night'] .route-swatch { background: var(--route); }
+
+/* Route colour choice */
+.color-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: pointer;
+}
+.swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--ink); }
+.route-name-field {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 600 var(--fs-md) / 1 var(--font-ui);
+}
+.route-name-field:focus { outline: 2px solid var(--focus, var(--ink)); outline-offset: -1px; }
 .route-name { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .route-name-input { flex: 1; min-width: 0; font: inherit; font-weight: 600; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink); }
 .route-meta { color: var(--ink-2); font-size: var(--fs-xs); margin-top: 2px; }
@@ -912,3 +996,38 @@ button { cursor: pointer; }
 .route-legs li { display: flex; gap: 12px; }
 .route-legs li span:first-child { min-width: 2.5em; color: var(--ink); }
 .route-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+
+/* Confirmation sheet */
+.confirm-text { margin: 0 0 16px; line-height: 1.5; }
+.confirm-actions { display: flex; gap: 8px; }
+
+/* Route style row in the drawing panel: colours, then the direction switch */
+.route-style { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.route-directed { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: var(--fs-sm); cursor: pointer; }
+.route-directed input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+
+/* Direction arrows on a route (the rotation is on the svg, Leaflet positions the box) */
+.route-arrow { pointer-events: none; }
+.route-arrow svg { display: block; width: 22px; height: 22px; }
+
+/* Share sheet: pick points and routes */
+.share-group { margin-top: 12px; }
+.share-group-head { display: flex; align-items: center; justify-content: space-between; }
+.share-group-head h3 { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); font-weight: 600; }
+.share-list { margin: 4px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.share-item {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.share-item input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+.share-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-sub { font: 500 var(--fs-xs) / 1.2 var(--font-mono); color: var(--ink-2); }
+.share-status { margin: 12px 0 8px; font-size: var(--fs-sm); color: var(--ink-2); }
+.share-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.share-note { margin: 12px 0 0; font-size: var(--fs-xs); color: var(--ink-2); line-height: 1.5; }

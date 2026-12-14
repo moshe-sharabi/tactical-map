@@ -142,3 +142,33 @@ const GOVMAP_PATH = /^(tms|cachetiles|backgroundMaps)(\/[A-Za-z0-9_-]+){1,4}\/\d
 export function isGovmapTilePath(path) {
   return GOVMAP_PATH.test(path);
 }
+
+/**
+ * The "latest aerial" layer: GovMap's newest photo (2026) where it is sharp, the previous one (2025)
+ * where 2026 has no tile yet (the far south) or only a blurry stand-in (parts of the north and the
+ * western Negev, where the 2026 tile is a fraction of the 2025 tile's size).
+ */
+export const LATEST_AERIAL_LAYERS = ['tms/orto2026me', 'tms/orto2025me_update'];
+const LATEST_PATH = /^latest\/(\d{1,2}\/\d{1,7}\/\d{1,7})\.jpg$/;
+
+/** A 2026 tile smaller than this share of the 2025 tile is a stand-in, not a real photo. */
+export const BLURRY_RATIO = 0.4;
+
+/**
+ * @param {string} path  the part of the Worker path after `/govmap/`
+ * @returns {string[]|null} the tile paths to try, newest first, for a `latest/z/x/y.jpg` path
+ */
+export function latestTilePaths(path) {
+  const m = LATEST_PATH.exec(path);
+  return m ? LATEST_AERIAL_LAYERS.map((layer) => `${layer}/${m[1]}.jpg`) : null;
+}
+
+/**
+ * @param {number} newest  byte size of the newest tile (0 when missing)
+ * @param {number} older   byte size of the older tile (0 when missing)
+ * @returns {0|1|-1} which tile to serve, or -1 for none
+ */
+export function pickLatest(newest, older) {
+  if (!newest) return older ? 1 : -1;
+  return older && newest < older * BLURRY_RATIO ? 1 : 0;
+}

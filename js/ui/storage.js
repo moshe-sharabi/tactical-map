@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   bereshitAll: false,
   route: false,
   overlays: [], // ids from OVERLAY_SOURCES
+  grid: 'none', // none | utm | itm: coordinate grid on the map
 });
 
 function read(key, fallback) {

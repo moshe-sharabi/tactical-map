@@ -83,3 +83,42 @@ test('share hash round trip, including separators in names', () => {
   assert.equal(decodeShareHash('#something-else'), null);
   assert.equal(decodeShareHash('#p=999,999,x'), null);
 });
+
+test('a shared KML or GeoJSON file brings back the routes as drawn: name, colour, direction', async () => {
+  const { importRoutes, toKml, toGeoJson, importFile } = await import('../../js/core/io.js');
+  const routes = [
+    {
+      name: 'ציר צפוני',
+      color: '#16a34a',
+      directed: true,
+      coords: [
+        [31.77, 35.22],
+        [31.78, 35.23],
+      ],
+    },
+    {
+      name: 'ציר דרומי',
+      color: '#2563eb',
+      coords: [
+        [31.7, 35.2],
+        [31.71, 35.21],
+      ],
+    },
+  ];
+  const points = [{ name: 'כינוס', lat: 31.7683, lon: 35.2137 }];
+  for (const [name, text] of [
+    ['x.kml', toKml(points, 'מרשם', routes)],
+    ['x.geojson', toGeoJson(points, routes)],
+  ]) {
+    const back = importRoutes(name, text);
+    assert.deepEqual(
+      back.map((r) => [r.name, r.color, !!r.directed, r.coords.length]),
+      [
+        ['ציר צפוני', '#16a34a', true, 2],
+        ['ציר דרומי', '#2563eb', false, 2],
+      ],
+      name,
+    );
+    assert.equal(importFile(name, text)[0].name, 'כינוס', name);
+  }
+});

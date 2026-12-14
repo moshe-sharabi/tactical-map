@@ -6,7 +6,7 @@
 import { retriesFor, tileUrl } from '../core/layers.js';
 import { gridLines, metersPerPixel, niceLength, toImage } from '../core/snapshot.js';
 import { formatDistance } from '../geo/measure.js';
-import { routeLength } from '../core/route.js';
+import { arrowsAlong, routeColor, routeLength } from '../core/route.js';
 
 const COLORS = {
   signal: '#e2520c',
@@ -15,7 +15,6 @@ const COLORS = {
   ink2: '#4a535c',
   paper: '#ffffff',
   overlay: '#0a7ea8',
-  route: '#7c3aed',
   missing: '#d9dcdf',
 };
 const SANS = "'Plex Hebrew', system-ui, sans-serif";
@@ -171,6 +170,27 @@ function drawRoute(ctx, plan, points, k) {
 }
 
 /** Drawn routes: a solid line on a white casing, and the name with the length at the end. */
+/** A direction arrow like the map's: a notched triangle with a white edge. */
+function drawArrow(ctx, a, color, k) {
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.rotate((a.angle * Math.PI) / 180);
+  ctx.scale(k, k);
+  ctx.beginPath();
+  ctx.moveTo(-5, -6);
+  ctx.lineTo(6, 0);
+  ctx.lineTo(-5, 6);
+  ctx.lineTo(-2, 0);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = 'round';
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawTracks(ctx, plan, routes, k) {
   for (const r of routes) {
     const pts = r.coords.map(([lat, lon]) => toImage(plan, lat, lon));
@@ -180,9 +200,10 @@ function drawTracks(ctx, plan, routes, k) {
     ctx.lineWidth = 7 * k;
     ctx.stroke();
     polyline(ctx, pts);
-    ctx.strokeStyle = COLORS.route;
+    ctx.strokeStyle = routeColor(r);
     ctx.lineWidth = 4 * k;
     ctx.stroke();
+    if (r.directed) for (const a of arrowsAlong(pts, 110 * k)) drawArrow(ctx, a, routeColor(r), 1.35 * k);
     ctx.restore();
 
     const end = pts.at(-1);
@@ -198,7 +219,7 @@ function drawTracks(ctx, plan, routes, k) {
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     roundRect(ctx, x, y, w, h, 3 * k);
     ctx.fill();
-    ctx.strokeStyle = COLORS.route;
+    ctx.strokeStyle = routeColor(r);
     ctx.lineWidth = 1.5 * k;
     ctx.stroke();
     ctx.fillStyle = COLORS.ink;
@@ -400,7 +421,9 @@ export async function renderSnapshot(job) {
     plan.tiles.forEach((t, ti) => {
       const bmp = bitmaps[li][ti];
       if (bmp) {
+        ctx.globalAlpha = layers[li].opacity ?? 1;
         ctx.drawImage(bmp, t.dx, t.dy);
+        ctx.globalAlpha = 1;
         bmp.close?.();
       }
     }),

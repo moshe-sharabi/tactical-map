@@ -27,7 +27,7 @@ function intersects(poly, b) {
  * @param {object} ctx
  * @param {import('../core/snapshot.js').Bounds} ctx.bounds
  * @param {number} ctx.viewZoom
- * @param {{ source: object, overlays: object[], polygons: object[], route: boolean }} ctx.map  from map.snapshotContext()
+ * @param {{ source: object, overlays: object[], polygons: object[], route: boolean, grid?: string }} ctx.map  from map.snapshotContext()
  * @param {Array<{index: number, name: string, lat: number, lon: number}>} ctx.points
  * @param {import('../core/route.js').Route[]} [ctx.routes]  drawn routes
  * @param {(p: {lat: number, lon: number}) => string} ctx.describe
@@ -51,7 +51,7 @@ export function openSnapshotSheet(ctx) {
   let quality = defaultQuality(options, ctx.viewZoom);
   const state = {
     points: true,
-    grid: 'none',
+    grid: map.grid || 'none',
     polygons: polygons.length > 0,
     route: map.route,
     routes: routes.length > 0,
@@ -98,6 +98,7 @@ export function openSnapshotSheet(ctx) {
     h('option', { value: 'utm', text: 'רשת UTM' }),
     h('option', { value: 'itm', text: 'רשת ITM' }),
   );
+  gridSelect.value = state.grid;
 
   const progress = h('div.snapshot-progress', { role: 'status', 'aria-live': 'polite' });
   const bar = h('progress', { max: 1, value: 0, hidden: true });

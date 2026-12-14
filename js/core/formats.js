@@ -49,12 +49,12 @@ export const govmapUrl = (p) => {
 
 /** @type {Format[]} */
 export const FORMATS = [
-  { id: 'utm', label: 'UTM', title: 'UTM 36N, קיצור שדה', format: formatUtmShort },
+  { id: 'utm', label: 'UTM', title: 'UTM 36N, קיצור שדה', format: formatUtmShort, primary: true },
   { id: 'itm', label: 'ITM', title: 'רשת ישראל החדשה', format: formatItm },
   { id: 'wgs84', label: 'WGS84', title: 'מעלות עשרוניות', format: (p) => `${fixed(p.lat)}, ${fixed(p.lon)}` },
   { id: 'dms', label: 'DMS', title: 'מעלות, דקות, שניות', format: (p) => toDms(p.lat, p.lon) },
   { id: 'mgrs', label: 'MGRS', title: 'רשת MGRS', format: (p) => toMgrs(p.lat, p.lon) },
-  { id: 'google', label: 'Google', title: 'קישור Google Maps', format: googleMapsUrl, isLink: true },
+  { id: 'google', label: 'Google', title: 'קישור Google Maps', format: googleMapsUrl, isLink: true, primary: true },
   { id: 'waze', label: 'Waze', title: 'קישור Waze', format: wazeUrl, isLink: true },
 ];
 

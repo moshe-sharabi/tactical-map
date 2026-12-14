@@ -67,8 +67,11 @@ async function mapBox(page) {
   };
 }
 
+/** UTM and Google are buttons; the other formats are in the "more" list. */
 async function chooseFormat(page, label) {
-  await page.locator('#formats').getByRole('button', { name: label, exact: true }).click();
+  const button = page.locator('#formats').getByRole('button', { name: label, exact: true });
+  if (await button.count()) await button.click();
+  else await page.locator('#formats select').selectOption(label.toLowerCase());
 }
 
 const points = (page) => page.locator('#pointsView li.point');
@@ -86,7 +89,8 @@ test('parses the sample message and names the points', async ({ page }) => {
   await expect(points(page)).toHaveCount(3);
   await expect(page.locator('#status')).toContainText('3 נקודות');
   await expect(page.locator('#status')).toContainText('בראשית');
-  await expect(points(page).locator('.point-name')).toHaveText(['נקודת כינוס', 'תצפית', 'מעיין']);
+  // The first version's example: three springs in field UTM.
+  await expect(points(page).locator('.point-name')).toHaveText(['1 - עין רשאש', '2 - עין סיילון', '3 - עין בובין']);
   await expect(page.locator('#copyBtn')).toBeEnabled();
 });
 
@@ -322,7 +326,7 @@ test('layers menu: main maps first, the rest behind "more maps"', async ({ page 
   await expect(visibleBases).toHaveCount(7);
 
   await more.locator('summary').click();
-  await expect(panel.locator('input[name="base"]:visible')).toHaveCount(24);
+  await expect(panel.locator('input[name="base"]:visible')).toHaveCount(25);
   await panel.getByText('תבליט · Google').click();
 
   await page.reload();
@@ -443,7 +447,7 @@ test('route: tap vertices, undo one, finish, and see its legs in the list', asyn
   await openMap(page);
   await page.locator('[data-map="draw"]').click();
   await expect(page.locator('[data-map="draw"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(readout(page)).toContainText('ציר 1');
+  await expect(readout(page).getByRole('textbox', { name: 'שם הציר' })).toHaveValue('ציר 1');
   await expect(readout(page).getByRole('button', { name: 'סיום' })).toBeDisabled();
 
   await tapMap(page, [
@@ -516,6 +520,7 @@ test('route: freehand with a mouse, then share it in a link', async ({ page, con
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.evaluate(() => delete navigator.share);
   await page.locator('#shareBtn').click();
+  await page.locator('#sheet').getByRole('button', { name: 'שתף קישור' }).click();
   const shared = await page.evaluate(() => navigator.clipboard.readText());
   const url = shared.match(/https?:\/\/\S+/)[0];
   expect(url).toMatch(/#r=/);
@@ -718,4 +723,172 @@ test('selecting a marker opens the drawer on its point', async ({ page }) => {
   await expect(page.locator('#drawer')).not.toHaveAttribute('data-snap', 'peek');
   await expect(points(page).nth(2)).toHaveAttribute('aria-current', 'true');
   await expect(points(page).nth(2).locator('.point-details')).toBeVisible();
+});
+
+/* --------------------------- routes: name, colour, direction --------------------------- */
+
+test('route: named, coloured and directed while drawing; reversed from the list', async ({ page }) => {
+  await serveTiles(page);
+  await openMap(page);
+  await page.locator('[data-map="draw"]').click();
+  await readout(page).getByRole('textbox', { name: 'שם הציר' }).fill('ציר חילוץ');
+  await readout(page).getByRole('radio', { name: 'ירוק' }).click();
+  await readout(page).getByLabel('כיווני').check();
+  await tapMap(page, [
+    [0.25, 0.3],
+    [0.7, 0.35],
+    [0.6, 0.75],
+  ]);
+  await expect(page.locator('#map .route-arrow').first()).toBeVisible();
+  await expect(page.locator('#map .route-arrow path').first()).toHaveAttribute('fill', '#16a34a');
+  await readout(page).getByRole('button', { name: 'סיום' }).click();
+
+  await showList(page);
+  const route = page.locator('li.route');
+  await expect(route.locator('.route-name')).toHaveText('ציר חילוץ');
+  await expect(route.locator('.route-swatch')).toHaveAttribute('style', /#16a34a/);
+  const first = await page.evaluate(() => JSON.parse(localStorage.getItem('tm.session')).routes[0]);
+  expect(first.color).toBe('#16a34a');
+  expect(first.directed).toBe(true);
+
+  await route.getByRole('button', { name: 'הפוך כיוון' }).click();
+  const reversed = await page.evaluate(() => JSON.parse(localStorage.getItem('tm.session')).routes[0]);
+  expect(reversed.coords).toEqual(first.coords.slice().reverse());
+
+  await route.getByRole('button', { name: 'צבע' }).click();
+  await route.getByRole('radio', { name: 'כחול' }).click();
+  await expect(route.locator('.route-swatch')).toHaveAttribute('style', /#2563eb/);
+  await route.getByRole('button', { name: 'בטל כיוון' }).click();
+  await expect(page.locator('#map .route-arrow')).toHaveCount(0);
+});
+
+/* --------------------------------- share a selection -------------------------------- */
+
+test('share: choose points and routes, as a link that opens just them', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(
+    '/#p=31.768300,35.213700,%D7%90~32.040975,35.372470,%D7%91&r=' +
+      encodeURIComponent('דרך') +
+      '~' +
+      encodeURIComponent('_p~iF~ps|U_ulLnnqC') +
+      '!3d',
+  );
+  await page.evaluate(() => delete navigator.share);
+  await showList(page);
+  await page.locator('#shareBtn').click();
+  const sheet = page.locator('#sheet');
+  await expect(sheet.locator('.share-item')).toHaveCount(3);
+  await sheet.locator('.share-item', { hasText: '1. א' }).locator('input').uncheck();
+  await expect(sheet.locator('.share-status')).toHaveText('ישותפו נקודה אחת וציר אחד');
+  await sheet.getByRole('button', { name: 'שתף קישור' }).click();
+  const shared = await page.evaluate(() => navigator.clipboard.readText());
+  expect(shared).toContain('724021/547439');
+  expect(shared).not.toContain('709643/516887');
+
+  const other = await context.newPage();
+  await other.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
+  await other.goto(shared.match(/https?:\/\/\S+/)[0]);
+  await other.locator('#drawerGrip').click();
+  await expect(other.locator('#pointsView li.point .point-name')).toHaveText(['ב']);
+  await expect(other.locator('li.route .route-name')).toHaveText('דרך');
+  await expect(other.locator('li.route .route-swatch')).toHaveAttribute('style', /#16a34a/);
+});
+
+test('share: as a KML file that loads back with its routes', async ({ page }) => {
+  await page.goto('/#r=' + encodeURIComponent('דרך') + '~' + encodeURIComponent('_p~iF~ps|U_ulLnnqC') + '!2d');
+  // No file sharing in the test browser: the file is downloaded instead.
+  await page.evaluate(() => {
+    delete navigator.share;
+    delete navigator.canShare;
+  });
+  await page.locator('#shareBtn').click();
+  await page.locator('#sheet input[aria-label="שם המרשם"]').fill('מרשם בוקר');
+  const download = page.waitForEvent('download');
+  await page.locator('#sheet').getByRole('button', { name: 'קובץ KML' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('מרשם בוקר.kml');
+  const kml = await readFile(await file.path(), 'utf8');
+
+  await page.goto('/');
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page
+    .locator('#fileInput')
+    .setInputFiles({
+      name: 'מרשם בוקר.kml',
+      mimeType: 'application/vnd.google-earth.kml+xml',
+      buffer: Buffer.from(kml),
+    });
+  await showList(page);
+  await expect(page.locator('li.route .route-name')).toHaveText('דרך');
+  await expect(page.locator('li.route .route-swatch')).toHaveAttribute('style', /#dc2626/);
+  await expect(page.locator('li.route').getByRole('button', { name: 'הפוך כיוון' })).toBeVisible();
+});
+
+/* ---------------------------- clear, sample, formats, grid ---------------------------- */
+
+test('clear screen asks first, and keeps the message in history', async ({ page }) => {
+  await enter(page, THREE);
+  await page.locator('#clearScreenBtn').click();
+  const sheet = page.locator('#sheet');
+  await expect(sheet).toContainText('יימחקו 3 נקודות וההודעה');
+  await sheet.getByRole('button', { name: 'ביטול' }).click();
+  await expect(points(page)).toHaveCount(3);
+
+  await page.locator('#clearScreenBtn').click();
+  await sheet.getByRole('button', { name: 'נקה הכל' }).click();
+  await expect(points(page)).toHaveCount(0);
+  await expect(page.locator('#map .pin')).toHaveCount(0);
+  await expect(page.locator('#clearScreenBtn')).toBeDisabled();
+  const history = await page.evaluate(() => JSON.parse(localStorage.getItem('tm.history')));
+  expect(history[0].text).toBe(THREE);
+});
+
+test('the sample message is in the composer', async ({ page }) => {
+  await page.locator('#composeBtn').click();
+  await page.locator('#sampleBtn').click();
+  await expect(page.locator('#input')).toHaveValue(/עין רשאש\n724021\/547439/);
+  await expect(page.locator('#sampleBtn')).toBeHidden();
+});
+
+test('formats: UTM and Google first, the rest in a list; details fold the rest away', async ({ page }) => {
+  await enter(page, 'יעד 220333/630626');
+  await expect(page.locator('#formats button')).toHaveText(['UTM', 'Google']);
+  await chooseFormat(page, 'MGRS');
+  await expect(page.locator('#formats .format-more')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#formats .format-more span')).toHaveText('MGRS');
+
+  await points(page).first().locator('.point-row').click();
+  const details = points(page).first();
+  // UTM, how it was written (ITM) and the chosen format (MGRS) are shown; the rest are folded.
+  await expect(details.locator('.point-details > table.reps th')).toHaveText(['UTM', 'ITM', 'MGRS']);
+  await expect(details.locator('.reps-more th')).toBeHidden();
+  await details.locator('.reps-more summary').click();
+  await expect(details.locator('.reps-more th')).toHaveText(['UTM 36N', 'WGS84', 'DMS']);
+});
+
+test('coordinate grid: UTM lines with their values, kept for the next visit', async ({ page }) => {
+  await serveTiles(page);
+  await enter(page, 'כינוס 724021/547439');
+  await openMap(page);
+  await page.locator('[data-map="layers"]').click();
+  await page.locator('#layersPanel .grid-choice label', { hasText: 'UTM' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#map .grid-label').first()).toBeVisible();
+  const labels = await page.locator('#map .grid-label').allTextContents();
+  expect(labels.some((l) => /^72\d|^547|^724/.test(l))).toBe(true);
+  await page.reload();
+  await expect(page.locator('#map .grid-label').first()).toBeVisible();
+});
+
+test('the latest aerial photo is the GovMap main map, through the Worker', async ({ page }) => {
+  const requested = [];
+  page.on('request', (r) => requested.push(r.url()));
+  await serveTiles(page);
+  await openMap(page);
+  await page.locator('[data-map="layers"]').click();
+  await page.locator('#layersPanel').getByText('תצלום אוויר עדכני · Govmap').click();
+  await expect
+    .poll(() => requested.some((u) => /workers\.dev\/govmap\/latest\/\d+\/\d+\/\d+\.jpg$/.test(u)))
+    .toBe(true);
 });
