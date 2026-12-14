@@ -410,7 +410,7 @@ button { cursor: pointer; }
 
 .point-row {
   display: grid;
-  grid-template-columns: 32px 28px 1fr auto;
+  grid-template-columns: 32px 28px 1fr auto auto;
   gap: 4px 8px;
   align-items: start;
   width: 100%;
@@ -454,8 +454,10 @@ button { cursor: pointer; }
 .point-meta .warn { color: var(--danger); }
 .point-meta > * + *::before { content: '·'; margin: 0 6px; color: var(--ink-2); }
 
-.point-copy { margin: -10px -8px -10px 0; }
-.point-remove { margin: -10px -8px -10px 0; color: var(--ink-2); }
+/* Copy and remove sit side by side at the row's end. */
+.point-copy,
+.point-remove { margin-block: -10px; }
+.point-remove { color: var(--ink-2); }
 
 /* Reordering */
 .point-handle {
@@ -1140,7 +1142,8 @@ button.point-name { display: inline-block; max-width: 100%; }
 /* The pencil sits a little apart from the name, so the two read as name plus edit mark. */
 .editable-name .name-hint { width: 13px; height: 13px; margin-inline-start: 10px; vertical-align: -1px; color: var(--ink-2); opacity: 0.7; }
 .editable-name:hover .name-hint { opacity: 1; }
-button.route-name { font-weight: 600; }
+/* Only the name and its pencil start a rename, not the empty row up to the delete button. */
+button.route-name { flex: 0 1 auto; font-weight: 600; }
 .point-name-input { width: 100%; font: inherit; font-weight: 600; padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink); }
 .route-name-input { flex: 1; min-width: 0; font: inherit; font-weight: 600; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink); }
 .route-meta { color: var(--ink-2); font-size: var(--fs-xs); margin-top: 2px; }
@@ -1211,5 +1214,5 @@ a.btn-text { white-space: normal; overflow-wrap: anywhere; }
 .route-action .icon { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
 .route-action:hover { background: var(--surface-2); }
 .route-action:active { background: var(--line); }
-.route-delete { flex: none; margin: -10px -8px -10px 0; color: var(--ink-2); }
+.route-delete { flex: none; margin-block: -10px; margin-inline: auto 0; color: var(--ink-2); }
 .route-delete:hover { color: var(--danger); }
