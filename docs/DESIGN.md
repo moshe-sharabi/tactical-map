@@ -89,18 +89,25 @@ anywhere in the UI.
 
 ## Layout
 
-**Mobile (default):** one column.
+The map is the whole screen; everything else floats over it.
 
-1. Header: mark + name, theme switch, menu.
-2. Input: the message. Results update as you type or paste.
-3. Target format: a horizontal segmented control (`UTM`, `ITM`, `WGS84`, `DMS`, `MGRS`, `Google`, `Waze`).
-4. Results: tabs for _points_ (ruled list) and _message_ (the pasted message rewritten in the
-   target format).
-5. Map: inline, expandable to full screen.
-6. Action bar, pinned to the bottom: copy converted message (primary), share, export.
+1. **Search bar** at the top: menu, the message's first line (tap to open the composer), paste.
+2. **Composer** (a sheet): the message, paste, history, and the whole message converted to the target
+   format. Results update as you type or paste.
+3. **Map tools**, a column on the left: layers, zoom (hidden on touch screens), fit, location, pin, route,
+   measure, map image, full screen (only where the browser offers it).
+4. **Drawer** at the bottom with three heights: _peek_ (the summary line: point count, Bereshit cells, copy,
+   share, export), _half_ and _full_. Drag or tap its head to move it; arrow keys on the grip. Inside:
+   the target format (`UTM`, `ITM`, `WGS84`, `DMS`, `MGRS`, `Google`, `Waze`), the points (ruled list,
+   with a drag handle to reorder) and the routes.
+5. **Pin mode:** a crosshair fixed in the middle of the uncovered part of the map, with its coordinate live
+   in the readout; the map moves under it and "נעץ כאן" adds a point.
 
-**Desktop (≥ 960 px):** a 440 px panel on the right (RTL start) with input, formats and results;
-the map fills the rest of the screen.
+The part of the map left uncovered (below the search bar, beside the tools, above the drawer) is the map's
+working area: framing points, centring on one and the crosshair all use it.
+
+**Desktop (≥ 960 px):** the same, with the search bar and the drawer as a 400 px column on the right
+(RTL start); the drawer opens to half height.
 
 ## Copy
 

@@ -27,8 +27,44 @@ test.afterEach(async ({ page }) => {
 
 const isMobile = (page) => page.viewportSize().width < 960;
 
+/** Types a message in the composer, closes it, and opens the drawer on the list. */
 async function enter(page, text) {
+  await page.locator('#composeBtn').click();
   await page.locator('#input').fill(text);
+  await page.locator('#showOnMapBtn').click();
+  await showList(page);
+}
+
+const snap = (page) => page.locator('#drawer').getAttribute('data-snap');
+
+/** Opens the drawer to half height, so the list can be used. */
+async function showList(page) {
+  if ((await snap(page)) === 'peek') await page.locator('#drawerGrip').click();
+  await expect(page.locator('#drawer')).not.toHaveAttribute('data-snap', 'peek');
+}
+
+/** On a phone, lowers the drawer to its summary line so the map is free. */
+async function openMap(page) {
+  if (isMobile(page) && (await snap(page)) !== 'peek') {
+    await page.locator('#drawerGrip').click();
+    await expect(page.locator('#drawer')).toHaveAttribute('data-snap', 'peek');
+  }
+}
+
+/** The part of the map not covered by the search bar, the tools or the drawer, in page pixels. */
+async function mapBox(page) {
+  const box = await page.locator('#map').boundingBox();
+  const inset = await page.evaluate(() => {
+    const st = getComputedStyle(document.getElementById('app'));
+    const v = (k) => parseFloat(st.getPropertyValue(`--inset-${k}`)) || 0;
+    return { top: v('top'), right: v('right'), bottom: v('bottom'), left: v('left') };
+  });
+  return {
+    x: box.x + inset.left,
+    y: box.y + inset.top,
+    width: box.width - inset.left - inset.right,
+    height: box.height - inset.top - inset.bottom,
+  };
 }
 
 async function chooseFormat(page, label) {
@@ -38,12 +74,14 @@ async function chooseFormat(page, label) {
 const points = (page) => page.locator('#pointsView li.point');
 
 test('shows the empty state with examples', async ({ page }) => {
+  await showList(page);
   await expect(page.getByRole('heading', { name: 'הדבק הודעה, נ.צ. או קישור' })).toBeVisible();
   await expect(page.locator('#pointsView table code')).toHaveCount(8);
   await expect(page.locator('#copyBtn')).toBeDisabled();
 });
 
 test('parses the sample message and names the points', async ({ page }) => {
+  await showList(page);
   await page.getByRole('button', { name: 'נסה עם הודעה לדוגמה' }).click();
   await expect(points(page)).toHaveCount(3);
   await expect(page.locator('#status')).toContainText('3 נקודות');
@@ -80,7 +118,8 @@ test('reads a Google Maps link and converts it to UTM', async ({ page }) => {
 test('converts a whole message, in replace and append modes', async ({ page }) => {
   await enter(page, 'כינוס ב-31.7683, 35.2137 בשעה 10');
   await chooseFormat(page, 'ITM');
-  await page.getByRole('tab', { name: /הודעה/ }).click();
+  await page.locator('#composeBtn').click();
+  await expect(page.locator('#composeText')).toHaveText('כינוס ב-31.7683, 35.2137 בשעה 10');
   const out = page.locator('#messageView .message-output');
   await expect(out).toHaveText('כינוס ב-220333/630626 בשעה 10');
 
@@ -130,21 +169,20 @@ test('copies a single coordinate', async ({ page }) => {
 });
 
 test('shows markers on the map and adds a point with a long press', async ({ page }) => {
+  await showList(page);
   await page.getByRole('button', { name: 'נסה עם הודעה לדוגמה' }).click();
-  if (isMobile(page)) await page.getByRole('tab', { name: /מפה/ }).click();
+  await openMap(page);
   await expect(page.locator('#map .pin')).toHaveCount(3);
 
-  const box = await page.locator('#map').boundingBox();
+  const box = await mapBox(page);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3, { button: 'right' });
   await expect(page.locator('#map .pin')).toHaveCount(4);
 });
 
 test('opens points from a shared link', async ({ page }) => {
   await page.goto('/#p=31.768300,35.213700,%D7%A0%D7%A7%D7%95%D7%93%D7%94~32.040975,35.372470,B');
-  if (isMobile(page)) {
-    await expect(page.locator('#map .pin')).toHaveCount(2);
-    await page.getByRole('tab', { name: /נקודות/ }).click();
-  }
+  await expect(page.locator('#map .pin')).toHaveCount(2);
+  await showList(page);
   await expect(points(page)).toHaveCount(2);
   await expect(points(page).first().locator('.point-name')).toHaveText('נקודה');
 });
@@ -172,6 +210,7 @@ test('exports KML and an Evo prescription', async ({ page }) => {
 });
 
 test('imports a GPX file', async ({ page }) => {
+  await showList(page);
   const gpx =
     '<?xml version="1.0"?><gpx version="1.1"><wpt lat="31.7683" lon="35.2137"><name>ממקובץ</name></wpt></gpx>';
   await page
@@ -214,17 +253,21 @@ test('opens a short link through the Worker', async ({ page }) => {
   await expect(page.locator('#input')).toHaveValue(/google\.com\/maps\/place\/Western/);
 });
 
-test('cycles themes and remembers the choice', async ({ page }) => {
+test('picks a theme in the menu and remembers it', async ({ page }) => {
   const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
-  const seen = new Set([await theme()]);
-  for (let i = 0; i < 3; i++) {
-    await page.locator('#themeBtn').click();
-    seen.add(await theme());
+  for (const [label, value] of [
+    ['כהה', 'dark'],
+    ['לילה (אדום)', 'night'],
+    ['בהירה', 'light'],
+    ['לילה (אדום)', 'night'],
+  ]) {
+    await page.getByRole('button', { name: 'תפריט' }).click();
+    await page.locator('#sheet').getByRole('button', { name: label, exact: true }).click();
+    expect(await theme()).toBe(value);
+    await page.keyboard.press('Escape');
   }
-  expect([...seen].sort()).toEqual(['dark', 'light', 'night']);
-  const current = await theme();
   await page.reload();
-  expect(await theme()).toBe(current);
+  expect(await theme()).toBe('night');
 });
 
 test('restores the last session after a reload', async ({ page }) => {
@@ -233,6 +276,7 @@ test('restores the last session after a reload', async ({ page }) => {
   await page.waitForTimeout(400);
   await page.reload();
   await expect(page.locator('#input')).toHaveValue('יעד 220333/630626');
+  await expect(page.locator('#composeText')).toHaveText('יעד 220333/630626');
   await expect(points(page)).toHaveCount(1);
 });
 
@@ -266,10 +310,6 @@ async function serveTiles(page) {
       body: TILE,
     }),
   );
-}
-
-async function openMap(page) {
-  if (isMobile(page)) await page.getByRole('tab', { name: /מפה/ }).click();
 }
 
 test('layers menu: main maps first, the rest behind "more maps"', async ({ page }) => {
@@ -352,7 +392,7 @@ test('map image: two taps mark the corners', async ({ page }) => {
   await enter(page, 'כינוס 724021/547439');
   await openMap(page);
   await page.locator('[data-map="snapshot"]').click();
-  const box = await page.locator('#map').boundingBox();
+  const box = await mapBox(page);
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
   await expect(page.locator('#mapReadout')).toContainText('הקש על הפינה השנייה');
   await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.7);
@@ -362,9 +402,8 @@ test('map image: two taps mark the corners', async ({ page }) => {
   await expect(page.locator('#map path.leaflet-interactive[stroke-dasharray="6 5"]')).toHaveCount(0);
 });
 
-/** Drags one finger along points relative to an element, with real touch events (CDP). */
-async function touchDrag(page, locator, points) {
-  const box = await locator.boundingBox();
+/** Drags one finger along points relative to a box, with real touch events (CDP). */
+async function touchDrag(page, box, points) {
   const cdp = await page.context().newCDPSession(page);
   const at = ([x, y]) => [{ x: box.x + x * box.width, y: box.y + y * box.height, id: 1 }];
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(points[0]) });
@@ -382,26 +421,21 @@ test('map image: a finger drag marks the area on a phone', async ({ page }) => {
   await openMap(page);
   await page.locator('[data-map="snapshot"]').click();
   const path = Array.from({ length: 12 }, (_, i) => [0.2 + i * 0.05, 0.2 + i * 0.05]);
-  await touchDrag(page, page.locator('#map'), path);
+  await touchDrag(page, await mapBox(page), path);
   await expect(page.locator('#sheet').getByRole('heading', { name: 'צילום מפה' })).toBeVisible();
 });
 
 /* --------------------------------- routes --------------------------------- */
 
 async function tapMap(page, fractions) {
-  const mapEl = page.locator('#map');
-  const box = await mapEl.boundingBox();
+  const box = await mapBox(page);
   for (const [x, y] of fractions) {
-    await mapEl.click({ position: { x: x * box.width, y: y * box.height } });
+    await page.mouse.click(box.x + x * box.width, box.y + y * box.height);
     await page.waitForTimeout(350); // keep taps apart, or Leaflet reads two as a double-click zoom
   }
 }
 
 const readout = (page) => page.locator('#mapReadout');
-
-async function showList(page) {
-  if (isMobile(page)) await page.getByRole('tab', { name: /נקודות/ }).click();
-}
 
 test('route: tap vertices, undo one, finish, and see its legs in the list', async ({ page }) => {
   await serveTiles(page);
@@ -453,7 +487,7 @@ test('route: freehand with a finger on a phone', async ({ page }) => {
   await expect(page.locator('#map')).toHaveClass(/is-drawing/);
   // A wavy stroke: many samples, simplified to a handful of vertices.
   const stroke = Array.from({ length: 40 }, (_, i) => [0.15 + i * 0.018, 0.4 + Math.sin(i / 4) * 0.12]);
-  await touchDrag(page, page.locator('#map'), stroke);
+  await touchDrag(page, await mapBox(page), stroke);
   await expect(readout(page)).toContainText('מקטעים');
   await readout(page).getByRole('button', { name: 'סיום' }).click();
   await expect(page.locator('#map')).not.toHaveClass(/is-drawing/);
@@ -469,7 +503,7 @@ test('route: freehand with a mouse, then share it in a link', async ({ page, con
   await serveTiles(page);
   await page.locator('[data-map="draw"]').click();
   await readout(page).getByRole('button', { name: 'חופשי' }).click();
-  const box = await page.locator('#map').boundingBox();
+  const box = await mapBox(page);
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);
   await page.mouse.down();
   for (let i = 1; i <= 20; i++)
@@ -532,7 +566,7 @@ test('route: panning with two fingers while drawing freehand adds nothing', asyn
   await openMap(page);
   await page.locator('[data-map="draw"]').click();
   await readout(page).getByRole('button', { name: 'חופשי' }).click();
-  const box = await page.locator('#map').boundingBox();
+  const box = await mapBox(page);
   const cdp = await page.context().newCDPSession(page);
   const at = (x, y, id) => ({ x: box.x + x * box.width, y: box.y + y * box.height, id });
   const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
@@ -546,4 +580,142 @@ test('route: panning with two fingers while drawing freehand adds nothing', asyn
   await page.waitForTimeout(200);
   await expect(readout(page).getByRole('button', { name: 'בטל אחרון' })).toBeDisabled();
   await expect(readout(page)).toContainText('צייר באצבע');
+});
+
+/* ------------------------------ map-first shell ------------------------------ */
+
+const THREE = 'כינוס 31.7683, 35.2137\nתצפית 31.8123, 35.2234\nמעיין 31.9345, 35.3456';
+const names = (page) => points(page).locator('.point-name');
+
+test('the drawer: a tap on its head opens and closes it, the keyboard opens it all the way', async ({ page }) => {
+  const drawer = page.locator('#drawer');
+  await expect(drawer).toHaveAttribute('data-snap', isMobile(page) ? 'peek' : 'half');
+  await page.locator('#drawerGrip').click();
+  await expect(drawer).toHaveAttribute('data-snap', isMobile(page) ? 'half' : 'peek');
+  await page.locator('#drawerGrip').click();
+  await expect(drawer).toHaveAttribute('data-snap', isMobile(page) ? 'peek' : 'half');
+  await page.locator('#drawerGrip').focus();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(drawer).toHaveAttribute('data-snap', 'full');
+});
+
+test('the drawer follows a finger drag on its head', async ({ page }) => {
+  test.skip(!isMobile(page), 'touch only');
+  const head = await page.locator('#drawerHead').boundingBox();
+  const vh = page.viewportSize().height;
+  // Up from the head to near the top: the drawer opens all the way.
+  const up = Array.from({ length: 10 }, (_, i) => [0.5, 0.5 - (i * (head.y - 120)) / 9 / head.height]);
+  await touchDrag(page, head, up);
+  await expect(page.locator('#drawer')).toHaveAttribute('data-snap', 'full');
+  const top = await page.locator('#drawerHead').boundingBox();
+  const down = Array.from({ length: 10 }, (_, i) => [0.5, 0.5 + (i * (vh - 60 - top.y)) / 9 / top.height]);
+  await touchDrag(page, top, down);
+  await expect(page.locator('#drawer')).toHaveAttribute('data-snap', 'peek');
+});
+
+test('pin mode: pin the map centre, move the map, pin again', async ({ page }) => {
+  await serveTiles(page);
+  await enter(page, 'כינוס 31.7683, 35.2137');
+  await openMap(page);
+  await page.locator('[data-map="pin"]').click();
+  await expect(page.locator('#pinCross')).toBeVisible();
+  await expect(readout(page)).toContainText(/\d{6}\/\d{6}/);
+  const first = await readout(page).locator('.pin-readout .coord').textContent();
+
+  await readout(page).getByRole('button', { name: 'נעץ כאן' }).click();
+  await expect(page.locator('#map .pin')).toHaveCount(2);
+  await expect(page.locator('#toast')).toContainText('נוספה');
+
+  await page.waitForTimeout(400); // let the map settle from framing the points
+  const box = await mapBox(page);
+  // Start away from the centre, where the pinned markers sit (pressing one would drag it instead).
+  await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.75);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.55, { steps: 8 });
+  await page.mouse.up();
+  await expect(readout(page).locator('.pin-readout .coord')).not.toHaveText(first);
+  await readout(page).getByRole('button', { name: 'נעץ כאן' }).click();
+  await expect(page.locator('#map .pin')).toHaveCount(3);
+
+  await readout(page).getByRole('button', { name: 'סיום' }).click();
+  await expect(page.locator('#pinCross')).toBeHidden();
+  await showList(page);
+  await expect(names(page)).toHaveText(['כינוס', 'נקודה 2', 'נקודה 3']);
+});
+
+test('reorder with the buttons in a point’s details, kept after a reload', async ({ page }) => {
+  await enter(page, THREE);
+  await expect(names(page)).toHaveText(['כינוס', 'תצפית', 'מעיין']);
+  await points(page).first().locator('.point-row').click();
+  await expect(points(page).first().getByRole('button', { name: 'הזז למעלה' })).toBeDisabled();
+  await points(page).first().getByRole('button', { name: 'הזז למטה' }).click();
+  await expect(names(page)).toHaveText(['תצפית', 'כינוס', 'מעיין']);
+  await expect(points(page).locator('.pin-badge')).toHaveText(['1', '2', '3']);
+  await expect(page.locator('#toast')).toContainText('עברה למקום 2');
+
+  // The converted message keeps the text's order; exports and shares follow the list.
+  await page.waitForTimeout(400);
+  await page.reload();
+  await showList(page);
+  await expect(names(page)).toHaveText(['תצפית', 'כינוס', 'מעיין']);
+});
+
+/** Drags the handle of item `from` to the middle of item `to`. */
+async function dragHandle(page, from, to) {
+  const handle = await points(page).nth(from).locator('.point-handle').boundingBox();
+  const source = await points(page).nth(from).boundingBox();
+  const target = await points(page).nth(to).boundingBox();
+  const sx = handle.x + handle.width / 2;
+  const sy = handle.y + handle.height / 2;
+  // Move the row's middle just past the target row's middle.
+  const ty = sy + target.y + target.height / 2 - (source.y + source.height / 2) + (to > from ? 8 : -8);
+  if (isMobile(page)) {
+    const box = { x: 0, y: 0, width: 1, height: 1 };
+    const path = Array.from({ length: 12 }, (_, i) => [sx, sy + ((ty - sy) * i) / 11]);
+    await touchDrag(page, box, path);
+  } else {
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx, ty, { steps: 12 });
+    await page.mouse.up();
+  }
+}
+
+test('reorder by dragging the handle', async ({ page }) => {
+  await enter(page, THREE);
+  await page.locator('#drawerGrip').focus();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('#drawer')).toHaveAttribute('data-snap', 'full');
+  await page.waitForTimeout(400); // let the drawer finish opening before measuring the rows
+  await dragHandle(page, 2, 0);
+  await expect(names(page)).toHaveText(['מעיין', 'כינוס', 'תצפית']);
+  await dragHandle(page, 0, 1);
+  await expect(names(page)).toHaveText(['כינוס', 'מעיין', 'תצפית']);
+  // The map numbers follow the list.
+  await expect(page.locator('#map .pin')).toHaveText(['1', '2', '3']);
+});
+
+test('the full screen button uses the browser’s full screen', async ({ page }) => {
+  const button = page.locator('[data-map="fullscreen"]');
+  const supported = await page.evaluate(() => document.fullscreenEnabled);
+  if (!supported) {
+    await expect(button).toBeHidden();
+    return;
+  }
+  await button.click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await button.click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+});
+
+test('selecting a marker opens the drawer on its point', async ({ page }) => {
+  await enter(page, THREE);
+  await openMap(page);
+  await page.locator('#map .pin', { hasText: '3' }).click();
+  await expect(page.locator('#drawer')).not.toHaveAttribute('data-snap', 'peek');
+  await expect(points(page).nth(2)).toHaveAttribute('aria-current', 'true');
+  await expect(points(page).nth(2).locator('.point-details')).toBeVisible();
 });

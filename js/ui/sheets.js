@@ -78,7 +78,7 @@ export function openExportSheet(ctx) {
 }
 
 /**
- * @param {{ settings: object, onSettings: (c: object) => void, onImport: () => void, onHelp: () => void }} ctx
+ * @param {{ settings: object, onSettings: (c: object) => void, onImport: () => void, onHistory: () => void, onHelp: () => void }} ctx
  */
 export function openMenuSheet(ctx) {
   const choice = (label, key, options) =>
@@ -119,6 +119,18 @@ export function openMenuSheet(ctx) {
           h('span', { text: 'פתיחת קובץ' }),
           h('span'),
           h('span.sub', { text: 'KML, GPX, GeoJSON, CSV או מרשם. אפשר גם לגרור קובץ לחלון.' }),
+        ),
+      ),
+      h(
+        'li',
+        null,
+        h(
+          'button',
+          { type: 'button', onclick: ctx.onHistory },
+          icon('history'),
+          h('span', { text: 'היסטוריה' }),
+          h('span'),
+          h('span.sub', { text: 'הודעות שהודבקו קודם במכשיר הזה' }),
         ),
       ),
       h(

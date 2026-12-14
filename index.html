@@ -49,114 +49,17 @@
     <script type="module" src="js/app.js"></script>
   </head>
   <body>
-    <div class="app" id="app" data-tab="points">
-      <header class="topbar">
-        <div class="brand">
-          <svg class="brand-mark" aria-hidden="true"><use href="assets/mark.svg#mark" /></svg>
-          <span class="brand-name">ממיר נ.צ.</span>
-        </div>
-        <button
-          class="btn btn-quiet btn-icon"
-          type="button"
-          data-action="history"
-          aria-label="היסטוריה"
-          title="היסטוריה"
-        >
-          <svg class="icon"><use href="assets/icons.svg#history" /></svg>
-        </button>
-        <button class="btn btn-quiet btn-icon" type="button" data-action="theme" id="themeBtn" aria-label="ערכת תצוגה">
-          <svg class="icon"><use href="assets/icons.svg#sun" /></svg>
-        </button>
-        <button class="btn btn-quiet btn-icon" type="button" data-action="menu" aria-label="תפריט" title="תפריט">
-          <svg class="icon"><use href="assets/icons.svg#ellipsis-vertical" /></svg>
-        </button>
-      </header>
-
-      <main class="panel" id="panel">
-        <div class="compose">
-          <section class="section">
-            <label class="visually-hidden" for="input">הודעה עם נקודות ציון</label>
-            <textarea
-              id="input"
-              class="message-input"
-              rows="4"
-              spellcheck="false"
-              autocomplete="off"
-              placeholder="הדבק כאן הודעה, נ.צ. או קישור למפה"
-            ></textarea>
-            <div class="input-actions">
-              <button class="btn btn-primary" type="button" data-action="paste">
-                <svg class="icon"><use href="assets/icons.svg#clipboard-paste" /></svg>
-                הדבק
-              </button>
-              <button class="btn btn-quiet" type="button" data-action="clear" id="clearBtn" hidden>נקה</button>
-              <span class="input-status" id="status" role="status" aria-live="polite"></span>
-            </div>
-          </section>
-
-          <section class="section formats" aria-label="פורמט יעד">
-            <span class="field-label">המר ל:</span>
-            <div class="segmented" id="formats" role="group" aria-label="פורמט יעד"></div>
-          </section>
-        </div>
-
-        <nav class="tabs" role="tablist" aria-label="תצוגה">
-          <button type="button" role="tab" data-tab="points" aria-selected="true">
-            <svg class="icon"><use href="assets/icons.svg#list" /></svg>
-            נקודות <span class="tab-count" id="pointsCount"></span>
-          </button>
-          <button type="button" role="tab" data-tab="message" aria-selected="false">
-            <svg class="icon"><use href="assets/icons.svg#message-square-text" /></svg>
-            הודעה מומרת
-          </button>
-          <button type="button" role="tab" class="tab-map" data-tab="map" aria-selected="false">
-            <svg class="icon"><use href="assets/icons.svg#map" /></svg>
-            מפה
-          </button>
-        </nav>
-
-        <div class="points-view" id="pointsView"></div>
-        <div class="message-view" id="messageView"></div>
-
-        <div class="actionbar">
-          <button class="btn btn-primary" type="button" data-action="copyMessage" id="copyBtn" disabled>
-            <svg class="icon"><use href="assets/icons.svg#copy" /></svg>
-            העתק הודעה מומרת
-          </button>
-          <button
-            class="btn btn-icon"
-            type="button"
-            data-action="share"
-            aria-label="שתף"
-            title="שתף"
-            id="shareBtn"
-            disabled
-          >
-            <svg class="icon"><use href="assets/icons.svg#share-2" /></svg>
-          </button>
-          <button
-            class="btn btn-icon"
-            type="button"
-            data-action="export"
-            aria-label="ייצוא לקובץ"
-            title="ייצוא לקובץ"
-            id="exportBtn"
-            disabled
-          >
-            <svg class="icon"><use href="assets/icons.svg#download" /></svg>
-          </button>
-        </div>
-      </main>
-
+    <div class="app" id="app">
       <section class="map-area" id="mapArea" aria-label="מפה">
         <div class="map" id="map"></div>
+        <div class="pin-cross" id="pinCross" aria-hidden="true" hidden></div>
         <div class="map-tools">
           <div class="group">
             <button type="button" data-map="layers" aria-label="שכבות" title="שכבות" aria-pressed="false">
               <svg class="icon"><use href="assets/icons.svg#layers" /></svg>
             </button>
           </div>
-          <div class="group">
+          <div class="group group-zoom">
             <button type="button" data-map="zoomIn" aria-label="התקרב" title="התקרב">
               <svg class="icon"><use href="assets/icons.svg#plus" /></svg>
             </button>
@@ -171,14 +74,16 @@
             <button type="button" data-map="locate" aria-label="המיקום שלי" title="המיקום שלי" aria-pressed="false">
               <svg class="icon"><use href="assets/icons.svg#locate-fixed" /></svg>
             </button>
+          </div>
+          <div class="group">
             <button
               type="button"
-              data-map="measure"
-              aria-label="מדידה"
-              title="מדידה: הקש נקודות על המפה"
+              data-map="pin"
+              aria-label="נעיצת נקודה"
+              title="נעיצת נקודה: הזז את המפה אל הכוונת"
               aria-pressed="false"
             >
-              <svg class="icon"><use href="assets/icons.svg#ruler" /></svg>
+              <svg class="icon"><use href="assets/icons.svg#map-pin" /></svg>
             </button>
             <button
               type="button"
@@ -191,6 +96,15 @@
             </button>
             <button
               type="button"
+              data-map="measure"
+              aria-label="מדידה"
+              title="מדידה: הקש נקודות על המפה"
+              aria-pressed="false"
+            >
+              <svg class="icon"><use href="assets/icons.svg#ruler" /></svg>
+            </button>
+            <button
+              type="button"
               data-map="snapshot"
               aria-label="צילום אזור"
               title="צילום אזור: סמן מלבן או שתי פינות"
@@ -198,6 +112,8 @@
             >
               <svg class="icon"><use href="assets/icons.svg#image-down" /></svg>
             </button>
+          </div>
+          <div class="group" id="fullscreenGroup" hidden>
             <button type="button" data-map="fullscreen" aria-label="מסך מלא" title="מסך מלא" aria-pressed="false">
               <svg class="icon"><use href="assets/icons.svg#maximize-2" /></svg>
             </button>
@@ -206,7 +122,124 @@
         <div class="layers-panel" id="layersPanel" hidden></div>
         <div class="map-readout" id="mapReadout" hidden></div>
       </section>
+
+      <header class="searchbar">
+        <button class="btn btn-quiet btn-icon" type="button" data-action="menu" aria-label="תפריט" title="תפריט">
+          <svg class="icon"><use href="assets/icons.svg#menu" /></svg>
+        </button>
+        <button class="compose-field" type="button" id="composeBtn" data-action="compose" aria-haspopup="dialog">
+          <span class="compose-text" id="composeText">הדבק נ.צ., הודעה או קישור</span>
+        </button>
+        <button
+          class="btn btn-quiet btn-icon"
+          type="button"
+          data-action="paste"
+          aria-label="הדבק מהלוח"
+          title="הדבק מהלוח"
+        >
+          <svg class="icon"><use href="assets/icons.svg#clipboard-paste" /></svg>
+        </button>
+      </header>
+
+      <aside class="drawer" id="drawer" data-snap="peek" aria-label="נקודות וצירים">
+        <div class="drawer-head" id="drawerHead">
+          <button
+            class="drawer-grip"
+            type="button"
+            id="drawerGrip"
+            aria-label="הרחב או כווץ את הרשימה"
+            aria-expanded="false"
+          >
+            <span></span>
+          </button>
+          <div class="drawer-summary">
+            <span class="input-status" id="status" role="status" aria-live="polite"></span>
+            <div class="drawer-actions">
+              <button
+                class="btn btn-quiet btn-icon"
+                type="button"
+                data-action="copyMessage"
+                id="copyBtn"
+                aria-label="העתק הודעה מומרת"
+                title="העתק הודעה מומרת"
+                disabled
+              >
+                <svg class="icon"><use href="assets/icons.svg#copy" /></svg>
+              </button>
+              <button
+                class="btn btn-quiet btn-icon"
+                type="button"
+                data-action="share"
+                aria-label="שתף"
+                title="שתף"
+                id="shareBtn"
+                disabled
+              >
+                <svg class="icon"><use href="assets/icons.svg#share-2" /></svg>
+              </button>
+              <button
+                class="btn btn-quiet btn-icon"
+                type="button"
+                data-action="export"
+                aria-label="ייצוא לקובץ"
+                title="ייצוא לקובץ"
+                id="exportBtn"
+                disabled
+              >
+                <svg class="icon"><use href="assets/icons.svg#download" /></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="drawer-body" id="drawerBody">
+          <section class="formats" aria-label="פורמט יעד">
+            <div class="segmented" id="formats" role="group" aria-label="פורמט יעד"></div>
+          </section>
+          <div class="points-view" id="pointsView"></div>
+        </div>
+      </aside>
     </div>
+
+    <dialog class="sheet composer" id="composer" aria-labelledby="composerTitle">
+      <div class="sheet-head">
+        <h2 id="composerTitle">הודעה</h2>
+        <button class="btn btn-quiet btn-icon" type="button" data-action="closeComposer" aria-label="סגור">
+          <svg class="icon"><use href="assets/icons.svg#x" /></svg>
+        </button>
+      </div>
+      <div class="sheet-body">
+        <label class="visually-hidden" for="input">הודעה עם נקודות ציון</label>
+        <textarea
+          id="input"
+          class="message-input"
+          rows="5"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder="הדבק כאן הודעה, נ.צ. או קישור למפה"
+        ></textarea>
+        <div class="input-actions">
+          <button class="btn btn-primary" type="button" data-action="paste">
+            <svg class="icon"><use href="assets/icons.svg#clipboard-paste" /></svg>
+            הדבק
+          </button>
+          <button class="btn" type="button" data-action="closeComposer" id="showOnMapBtn">
+            <svg class="icon"><use href="assets/icons.svg#map" /></svg>
+            הצג במפה
+          </button>
+          <button class="btn btn-quiet" type="button" data-action="clear" id="clearBtn" hidden>נקה</button>
+          <button
+            class="btn btn-quiet btn-icon"
+            type="button"
+            data-action="history"
+            aria-label="היסטוריה"
+            title="היסטוריה"
+          >
+            <svg class="icon"><use href="assets/icons.svg#history" /></svg>
+          </button>
+        </div>
+        <div class="message-view" id="messageView"></div>
+      </div>
+    </dialog>
 
     <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
       <div class="sheet-head">
