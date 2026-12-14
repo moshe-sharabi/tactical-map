@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.2]
+
+### Fixed
+
+- Moving the map with two fingers while drawing a route freehand added points to the route.
+
 ## [2.2.1]
 
 ### Fixed
