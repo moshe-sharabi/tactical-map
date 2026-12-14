@@ -804,7 +804,7 @@ test('route: named, coloured and directed while drawing; reversed from the list'
   const reversed = await savedRoute();
   expect(reversed.coords).toEqual(first.coords.slice().reverse());
 
-  await route.getByRole('button', { name: 'צבע' }).click();
+  await route.getByRole('button', { name: 'צבע הציר' }).click();
   await route.getByRole('radio', { name: 'כחול' }).click();
   await expect(route.locator('.route-swatch')).toHaveAttribute('style', /#2563eb/);
   await route.getByRole('button', { name: 'בטל כיוון' }).click();

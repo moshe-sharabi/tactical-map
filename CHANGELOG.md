@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.2]
+
+### Changed
+
+- A route's colour mark beside its name is the colour button: tap it to choose the colour. The separate
+  "צבע" button is gone.
+
 ## [3.3.1]
 
 ### Fixed
