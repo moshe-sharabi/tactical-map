@@ -15,7 +15,11 @@ import {
   sourceLabel,
   tileUrl,
 } from '../core/layers.js';
+
+/** Zoom levels a source with a shallowest tile zoom may be shown below it (its tiles shrunk). */
+const SHRINK_ZOOM = 1;
 import { h, icon } from './dom.js';
+import { createRouteTool } from './route-draw.js';
 
 const ISRAEL_CENTER = [31.5, 34.9];
 
@@ -47,7 +51,8 @@ function sourceLayer(source, extra = {}) {
   return new Layer('', {
     maxZoom: maxZoomFor(source),
     maxNativeZoom: source.maxNativeZoom,
-    minZoom: source.minZoom ?? 0,
+    minNativeZoom: source.minNativeZoom,
+    minZoom: source.minNativeZoom ? source.minNativeZoom - SHRINK_ZOOM : (source.minZoom ?? 0),
     attribution: source.attribution,
     ...extra,
   });
@@ -70,6 +75,7 @@ function bearingText(deg, unit) {
  * @param {(pos: {lat: number, lon: number, accuracy: number} | null) => void} options.onLocate
  * @param {(message: string) => void} options.notify
  * @param {Array<{name: string, color?: string, coordinates: Array<[number, number]>}>} options.allPolygons
+ * @param {(routes: import('../core/route.js').Route[]) => void} options.onRoutes  a route was drawn, changed or deleted
  */
 export function createMap(options) {
   const { area, settings } = options;
@@ -77,7 +83,13 @@ export function createMap(options) {
   const readout = area.querySelector('.map-readout');
   const layersPanel = area.querySelector('.layers-panel');
 
-  const map = L.map(mapEl, { zoomControl: false, attributionControl: true, tap: true }).setView(ISRAEL_CENTER, 8);
+  const map = L.map(mapEl, {
+    zoomControl: false,
+    attributionControl: true,
+    tap: true,
+    // Fixed, or Leaflet takes the deepest minZoom of the layers (the 1:25,000 map would force zoom 13).
+    minZoom: 3,
+  }).setView(ISRAEL_CENTER, 8);
   map.attributionControl.setPrefix(false);
 
   // Zoom limits: the + button turns off at the deepest zoom, and a badge says when tiles are enlarged.
@@ -87,19 +99,31 @@ export function createMap(options) {
   function updateZoomState() {
     const z = map.getZoom();
     zoomInBtn.disabled = z >= map.getMaxZoom();
-    digitalBadge.hidden = z <= baseSource.maxNativeZoom;
+    const shallow = baseSource.minNativeZoom && z < baseSource.minNativeZoom - SHRINK_ZOOM;
+    digitalBadge.textContent = shallow ? `${baseSource.name}: התקרב כדי לראות` : 'הגדלה דיגיטלית';
+    digitalBadge.hidden = !shallow && z <= baseSource.maxNativeZoom;
   }
   map.on('zoomend zoomlevelschange', updateZoomState);
 
   let baseLayer = null;
+  let fallbackLayer = null;
   let baseSource = getBase(settings.base);
   function setBase(id) {
     baseSource = getBase(id);
     if (baseLayer) map.removeLayer(baseLayer);
+    if (fallbackLayer) map.removeLayer(fallbackLayer);
+    fallbackLayer = null;
     // Stop zooming where the source has nothing more to show (plus a little digital zoom).
     map.setMaxZoom(maxZoomFor(baseSource));
     baseLayer = sourceLayer(baseSource).addTo(map);
     baseLayer.bringToBack();
+    // Zoomed out past a source's tiles, another map stands in for it.
+    if (baseSource.fallback) {
+      fallbackLayer = sourceLayer(getBase(baseSource.fallback), {
+        maxZoom: baseSource.minNativeZoom - SHRINK_ZOOM - 1,
+      }).addTo(map);
+      fallbackLayer.bringToBack();
+    }
     updateZoomState();
   }
   setBase(settings.base);
@@ -134,6 +158,22 @@ export function createMap(options) {
   let me = null;
   let didFit = false;
   let currentPolygons = [];
+
+  /* ------------------------------- routes ------------------------------- */
+  const routeTool = createRouteTool({
+    map,
+    mapEl,
+    button: area.querySelector('[data-map="draw"]'),
+    showReadout,
+    cssVar,
+    bearingText: (deg) => bearingText(deg, settings.angle),
+    beforeStart: () => {
+      if (measuring) setMeasuring(false);
+      if (selecting) setSelecting(false);
+      toggleLayers(false);
+    },
+    onChange: (routes) => options.onRoutes(routes),
+  });
 
   /* ------------------------------ polygons ------------------------------ */
   function polygonStyle(strong) {
@@ -239,6 +279,7 @@ export function createMap(options) {
   function fit() {
     const latlngs = points.map((p) => [p.lat, p.lon]);
     if (me) latlngs.push([me.lat, me.lon]);
+    latlngs.push(...routeTool.bounds());
     if (!latlngs.length) return;
     didFit = true;
     if (latlngs.length === 1) map.setView(latlngs[0], Math.max(map.getZoom(), 15));
@@ -299,6 +340,7 @@ export function createMap(options) {
   }
 
   function setMeasuring(on) {
+    if (on) routeTool.stop();
     measuring = on;
     measurePts = [];
     area.querySelector('[data-map="measure"]').setAttribute('aria-pressed', String(on));
@@ -458,6 +500,7 @@ export function createMap(options) {
 
   function setSelecting(on) {
     if (on && measuring) setMeasuring(false);
+    if (on) routeTool.stop();
     selecting = on;
     drag = null;
     corner = null;
@@ -593,6 +636,7 @@ export function createMap(options) {
       setMeasuring(!measuring);
     }
     if (action === 'snapshot') setSelecting(!selecting);
+    if (action === 'draw') routeTool.isDrawing() ? routeTool.stop() : routeTool.start();
     if (action === 'layers') toggleLayers();
     if (action === 'fullscreen') toggleFullscreen();
   });
@@ -607,7 +651,7 @@ export function createMap(options) {
 
   // Long press on touch / right click on desktop: add a point here.
   map.on('contextmenu', (e) => {
-    if (measuring || selecting) return;
+    if (measuring || selecting || routeTool.isDrawing()) return;
     options.onAdd(e.latlng.lat, e.latlng.lng);
   });
 
@@ -616,6 +660,7 @@ export function createMap(options) {
       if (area.classList.contains('is-fullscreen')) toggleFullscreen();
       if (measuring) setMeasuring(false);
       if (selecting) setSelecting(false);
+      routeTool.stop();
       toggleLayers(false);
     }
   });
@@ -632,6 +677,7 @@ export function createMap(options) {
       drawRoute();
       drawMe();
       renderMeasure();
+      routeTool.refreshTheme();
       update(points, {});
     },
     /** Shows a point summary over the map (mobile map tab). */
@@ -647,9 +693,13 @@ export function createMap(options) {
       );
     },
     hideReadout() {
-      if (!measuring && !selecting) showReadout(null);
+      if (!measuring && !selecting && !routeTool.isDrawing()) showReadout(null);
     },
     clearSelection,
+    setRoutes: (routes) => routeTool.setRoutes(routes),
+    /** Continues drawing a route (or starts a new one without an id). */
+    drawRoute: (id) => routeTool.start(id),
+    focusRoute: (id) => routeTool.focus(id),
     /** What the image export needs to draw what the map shows. */
     snapshotContext() {
       return {

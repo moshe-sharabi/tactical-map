@@ -32,35 +32,50 @@ requests are map tiles and, when a point is expanded, its elevation.
 - **Point details:** every representation with one-tap copy, elevation, distance and bearing from the previous
   point and from your location (degrees or mils), links to Google Maps, Waze, Apple Maps and Govmap,
   rename, and remove.
-- **Map:** a short list of main maps (Google satellite and hybrid, Bing, Esri, Govmap streets, topographic)
-  with more behind "more maps" (Google map and terrain, Bing hybrid and roads, Esri topographic,
-  OpenStreetMap) and trail overlays; Bereshit polygons for the points or all of them; drag points to move them;
+- **Map:** a short list of main maps (Google satellite and hybrid, Bing, Esri, and from GovMap the 2025 aerial
+  photo, the 2026 streets map and the 1:25,000 topographic map) with more behind "more maps" (GovMap aerials
+  from 2003 to 2026, infrared, English streets and the 1935 map; Google map and terrain, Bing hybrid and roads,
+  OpenTopoMap, Esri topographic, OpenStreetMap) and trail and label overlays; Bereshit polygons for the points or all of them; drag points to move them;
   long-press to add one; route line; measure tool; your location; full screen. Each map zooms to its deepest
   real tiles and then at most two levels of digital zoom, so the map never turns blank.
+- **Routes:** draw a route on the map by tapping its vertices or freehand with a finger or mouse (two fingers
+  still pan and zoom), with undo. Each route shows its length and every leg's distance and bearing; routes
+  can be renamed, continued and deleted, and they go into share links, KML/GPX/GeoJSON files and the map image.
 - **Map image:** mark a rectangle (drag, or tap two corners), or frame the current view or the points, then
   download or share a JPEG/PNG at a chosen quality, with an estimated file size for each. The image has the
   points with their names and coordinates, optional UTM or ITM grid, Bereshit polygons, route, scale bar,
   north arrow, corner coordinates, source and date.
 - **Export** to KML, GPX, GeoJSON, CSV and Evo prescription (`.pr`); **import** the same formats.
-- **Share** the converted message together with a link that reopens the same points (encoded in the URL
-  fragment, so no server is involved).
+- **Share** the converted message together with a link that reopens the same points and routes (encoded in
+  the URL fragment, so no server is involved).
 - Light, dark and red **night** themes; recent sessions in history; installable as an app (PWA) that works
   offline and receives text shared from other apps on Android.
 
 ### Map sources
 
-All sources are in `js/core/layers.js`, each with the deepest zoom that has real tiles across Israel. They load
-straight from the providers, which also allow drawing their tiles into the exported image (CORS).
-Govmap's newer basemaps (recent aerial photos, 1:25,000 topographic, historic maps) are not included: their
-server returns an empty tile unless the request comes from govmap.gov.il, which a web page cannot claim.
-Apps such as OruxMaps can, because they set that header themselves. Using them here would need a proxy server.
+All sources are in `js/core/layers.js`, each with the zoom range that has real tiles across Israel (measured).
+Most load straight from the providers, which also allow drawing their tiles into the exported image (CORS).
+GovMap's basemaps return an empty tile unless the request comes from govmap.gov.il, which a web page cannot
+claim, so they load through the Worker below, which adds that header (as apps such as OruxMaps do). A map whose
+tiles start at a deeper zoom (the 1:25,000 map starts at 14) shows a stand-in map when zoomed further out.
 
-### Short links
+### Cloudflare Worker
 
-`maps.app.goo.gl` links do not contain the location. Resolving them means following a redirect on Google's
-server, which a browser page cannot do across origins (CORS). The app explains this and asks for the full
-link instead. Resolving them automatically would need a tiny proxy (for example a free Cloudflare Worker);
-it is deliberately not part of this repository.
+`worker/` is a small Cloudflare Worker (free plan) at `https://tactical-map.tactical-map.workers.dev`:
+
+- `GET /resolve?url=<short link>` follows a `maps.app.goo.gl` (or `goo.gl/maps`, `g.co/maps`, `maps.apple`)
+  link to the full map link, which the app then reads. A browser page can't do this itself (CORS).
+- `GET /govmap/<tile path>` relays a GovMap tile with the Referer GovMap requires, cached for a week.
+
+It answers only the site and `localhost` (by `Origin`/`Referer`), relays only GovMap tile paths, and follows
+redirects only through Google and Apple map hosts. Without it the app still works: short links fall back to
+asking for the full link, and the GovMap layers stay blank.
+
+Deploy with an API token that has the "Edit Cloudflare Workers" permission:
+
+```bash
+CLOUDFLARE_API_TOKEN=... npm run deploy:worker
+```
 
 ## Development
 
@@ -87,7 +102,7 @@ The site is plain static files and native ES modules, with no build step; GitHub
 index.html                 page markup
 css/app.css                styles and design tokens (see docs/DESIGN.md)
 js/app.js                  controller: state, rendering, actions
-js/ui/                     DOM code: map, sheets, storage, feedback, DOM helpers
+js/ui/                     DOM code: map, route drawing, map image, sheets, storage, feedback, DOM helpers
 js/core/                   DOM-free logic, unit tested
   parse.js                 finds coordinates in text and names them
   links.js                 reads map links
@@ -97,6 +112,8 @@ js/core/                   DOM-free logic, unit tested
   points.js                applies user edits to detected points
   io.js                    import and export (KML, GPX, GeoJSON, CSV, .pr)
   share.js                 share links
+  route.js                 drawn routes: legs, freehand simplification, link encoding
+  worker.js                the Cloudflare Worker's address, short link resolving
 js/geo/                    geodesy: transverse Mercator, UTM, ITM, MGRS, DMS, geohash, distances
 data/bereshit-polygons.js  Bereshit map polygons
 assets/                    fonts (IBM Plex, OFL), icons (Lucide, ISC), app icons
@@ -104,7 +121,8 @@ vendor/leaflet-1.9.4/      Leaflet (BSD-2-Clause), self-hosted
 sw.js, manifest.webmanifest  offline support and install
 tests/unit/                unit tests; tests/fixtures/ holds PROJ reference data
 tests/e2e/                 browser tests
-scripts/                   dev server, icon renderer
+worker/                    Cloudflare Worker: short links and GovMap tiles
+scripts/                   dev server, icon renderer, Worker deploy
 docs/DESIGN.md             design direction, tokens and review checklist
 ```
 

@@ -9,6 +9,10 @@ export default [
     languageOptions: { globals: { ...globals.browser } },
   },
   {
+    files: ['worker/**/*.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
+  {
     files: ['sw.js'],
     languageOptions: { globals: { ...globals.serviceworker } },
   },

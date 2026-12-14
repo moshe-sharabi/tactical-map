@@ -79,7 +79,7 @@ test('importFile names unnamed points and rejects junk', () => {
 
 test('share hash round trip, including separators in names', () => {
   const hash = encodeShareHash([{ name: 'א~ב, ג', lat: 31.7683, lon: 35.2137 }]);
-  assert.deepEqual(decodeShareHash(hash), [{ name: 'א~ב, ג', lat: 31.7683, lon: 35.2137 }]);
+  assert.deepEqual(decodeShareHash(hash), { points: [{ name: 'א~ב, ג', lat: 31.7683, lon: 35.2137 }], routes: [] });
   assert.equal(decodeShareHash('#something-else'), null);
   assert.equal(decodeShareHash('#p=999,999,x'), null);
 });

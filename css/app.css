@@ -26,6 +26,7 @@
   --primary: #0f1215;
   --on-primary: #ffffff;
   --overlay: #0a7ea8;
+  --route: #7c3aed;
   --danger: #b42318;
   --focus: #0f1215;
   --map-filter: none;
@@ -61,6 +62,7 @@
   --primary: #e6e9ec;
   --on-primary: #0d1013;
   --overlay: #38bdf8;
+  --route: #c4b5fd;
   --danger: #f97066;
   --focus: #e6e9ec;
   --map-filter: brightness(0.82) contrast(1.05);
@@ -81,6 +83,7 @@
   --primary: #4a0f0a;
   --on-primary: #ff4a3d;
   --overlay: #b3342b;
+  --route: #ff4a3d;
   --danger: #ff4a3d;
   --focus: #ff4a3d;
   --map-filter: grayscale(1) invert(1) brightness(0.45) sepia(1) saturate(6) hue-rotate(-40deg);
@@ -562,7 +565,18 @@ button { cursor: pointer; }
 .map-tools button:disabled { color: var(--ink-2); opacity: 0.45; cursor: default; }
 
 /* Area selection for the map image */
-.map.is-selecting { cursor: crosshair; }
+.map.is-drawing {
+  cursor: crosshair;
+  /* Freehand drawing: one finger draws, so the browser must not take it for scrolling. */
+  touch-action: none !important;
+}
+
+.map.is-selecting {
+  cursor: crosshair;
+  /* Leaflet drops its own touch-action rule when map dragging is off; without this the browser
+     takes the finger for scrolling and cancels the drag (pointercancel). */
+  touch-action: none !important;
+}
 .map.is-selecting .leaflet-marker-icon { pointer-events: none; }
 .readout-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
 
@@ -821,3 +835,50 @@ button { cursor: pointer; }
 @media (max-width: 959.98px) {
   .app[data-tab='map'] .panel { padding-bottom: 0; }
 }
+
+.icon.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon.spin {
+    animation: none;
+  }
+}
+
+/* Route drawing readout */
+.route-readout { display: grid; gap: 2px; min-width: 0; }
+.route-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.seg-group { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-control); overflow: hidden; }
+.seg {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.seg[aria-pressed='true'] { background: var(--primary); color: var(--on-primary); }
+.btn-text:disabled { opacity: 0.45; cursor: default; }
+
+/* Routes in the list */
+.routes { list-style: none; margin: 0; padding: 0; background: var(--surface); }
+.routes-title { margin: 0; padding: 14px 16px 6px; font-size: var(--fs-xs); color: var(--ink-2); font-weight: 600; }
+.route { border-bottom: 1px solid var(--line); padding: 12px 16px; }
+.route-row { display: flex; align-items: center; gap: 10px; }
+.route-swatch { width: 18px; height: 4px; border-radius: 2px; background: var(--route); flex: none; }
+.route-name { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.route-name-input { flex: 1; min-width: 0; font: inherit; font-weight: 600; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface-2); color: var(--ink); }
+.route-meta { color: var(--ink-2); font-size: var(--fs-xs); margin-top: 2px; }
+.route-legs { margin: 8px 0 0; padding: 0; list-style: none; font: 500 var(--fs-xs) / 1.6 var(--font-mono); color: var(--ink-2); max-height: 220px; overflow: auto; }
+.route-legs li { display: flex; gap: 12px; }
+.route-legs li span:first-child { min-width: 2.5em; color: var(--ink); }
+.route-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }

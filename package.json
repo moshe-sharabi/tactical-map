@@ -1,6 +1,6 @@
 {
   "name": "tactical-map",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "license": "MIT",
   "description": "Find coordinates in any format in free-text messages and map links, convert them, show them on a map and export them",
@@ -21,7 +21,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run lint && npm run format:check && npm test"
+    "check": "npm run lint && npm run format:check && npm test",
+    "deploy:worker": "node scripts/deploy-worker.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

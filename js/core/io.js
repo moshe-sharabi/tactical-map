@@ -1,13 +1,16 @@
 /**
- * File export (KML, GPX, GeoJSON, CSV, Evo .pr) and import (the same formats).
+ * File export (KML, GPX, GeoJSON, CSV, Evo .pr) and import (the same formats). KML, GPX and GeoJSON
+ * also carry drawn routes, as lines.
  * Pure functions: no DOM, so they run in tests and in the browser alike.
  */
 import { escapeXml } from './escape.js';
 import { formatItm, formatUtmShort } from './formats.js';
 import { isValidLatLon } from './bounds.js';
+import { sanitizeRoutes } from './route.js';
 
 /**
  * @typedef {{ name: string, lat: number, lon: number }} NamedPoint
+ * @typedef {{ name: string, coords: Array<[number, number]> }} NamedRoute
  */
 
 const f7 = (n) => n.toFixed(7);
@@ -35,8 +38,26 @@ export function exportName(points, now = new Date()) {
   return `Map_${date}_${time}_${shortHash(points.map((p) => f7(p.lat) + f7(p.lon)).join(''))}`;
 }
 
-/** @param {NamedPoint[]} points */
-export function toKml(points, documentName) {
+/**
+ * @param {NamedPoint[]} points
+ * @param {string} documentName
+ * @param {NamedRoute[]} [routes]
+ */
+export function toKml(points, documentName, routes = []) {
+  const lines = routes
+    .map(
+      (r) => `
+    <Placemark>
+      <name>${escapeXml(r.name)}</name>
+      <styleUrl>#route</styleUrl>
+      <LineString><tessellate>1</tessellate><coordinates>${r.coords.map(([lat, lon]) => `${f7(lon)},${f7(lat)},0`).join(' ')}</coordinates></LineString>
+    </Placemark>`,
+    )
+    .join('');
+  const style = routes.length
+    ? `
+    <Style id="route"><LineStyle><color>ff1f6fe8</color><width>4</width></LineStyle></Style>`
+    : '';
   const placemarks = points
     .map(
       (p) => `
@@ -49,33 +70,55 @@ export function toKml(points, documentName) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
-    <name>${escapeXml(documentName)}</name>${placemarks}
+    <name>${escapeXml(documentName)}</name>${style}${placemarks}${lines}
   </Document>
 </kml>
 `;
 }
 
-/** @param {NamedPoint[]} points */
-export function toGpx(points, documentName) {
+/**
+ * @param {NamedPoint[]} points
+ * @param {string} documentName
+ * @param {NamedRoute[]} [routes]
+ */
+export function toGpx(points, documentName, routes = []) {
+  const tracks = routes
+    .map(
+      (r) =>
+        `\n  <trk><name>${escapeXml(r.name)}</name><trkseg>${r.coords
+          .map(([lat, lon]) => `<trkpt lat="${f7(lat)}" lon="${f7(lon)}"/>`)
+          .join('')}</trkseg></trk>`,
+    )
+    .join('');
   const waypoints = points
     .map((p) => `\n  <wpt lat="${f7(p.lat)}" lon="${f7(p.lon)}"><name>${escapeXml(p.name)}</name></wpt>`)
     .join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="tactical-map" xmlns="http://www.topografix.com/GPX/1/1">
-  <metadata><name>${escapeXml(documentName)}</name></metadata>${waypoints}
+  <metadata><name>${escapeXml(documentName)}</name></metadata>${waypoints}${tracks}
 </gpx>
 `;
 }
 
-/** @param {NamedPoint[]} points */
-export function toGeoJson(points) {
+/**
+ * @param {NamedPoint[]} points
+ * @param {NamedRoute[]} [routes]
+ */
+export function toGeoJson(points, routes = []) {
   const geojson = {
     type: 'FeatureCollection',
-    features: points.map((p) => ({
-      type: 'Feature',
-      properties: { name: p.name },
-      geometry: { type: 'Point', coordinates: [Number(f7(p.lon)), Number(f7(p.lat))] },
-    })),
+    features: [
+      ...points.map((p) => ({
+        type: 'Feature',
+        properties: { name: p.name },
+        geometry: { type: 'Point', coordinates: [Number(f7(p.lon)), Number(f7(p.lat))] },
+      })),
+      ...routes.map((r) => ({
+        type: 'Feature',
+        properties: { name: r.name },
+        geometry: { type: 'LineString', coordinates: r.coords.map(([lat, lon]) => [Number(f7(lon)), Number(f7(lat))]) },
+      })),
+    ],
   };
   return JSON.stringify(geojson, null, 2) + '\n';
 }
@@ -117,13 +160,28 @@ export function toPrescription(points, name, random = Math.random) {
   return JSON.stringify(pr, null, 2);
 }
 
-/** @type {Record<string, { label: string, extension: string, mime: string, build: (points: NamedPoint[], name: string) => string }>} */
+/**
+ * `routes` says whether the format carries drawn routes.
+ * @type {Record<string, { label: string, extension: string, mime: string, routes?: boolean,
+ *   build: (points: NamedPoint[], name: string, routes?: NamedRoute[]) => string }>}
+ */
 export const EXPORTERS = {
-  kml: { label: 'KML', extension: 'kml', mime: 'application/vnd.google-earth.kml+xml', build: toKml },
-  gpx: { label: 'GPX', extension: 'gpx', mime: 'application/gpx+xml', build: toGpx },
-  geojson: { label: 'GeoJSON', extension: 'geojson', mime: 'application/geo+json', build: (pts) => toGeoJson(pts) },
+  kml: { label: 'KML', extension: 'kml', mime: 'application/vnd.google-earth.kml+xml', routes: true, build: toKml },
+  gpx: { label: 'GPX', extension: 'gpx', mime: 'application/gpx+xml', routes: true, build: toGpx },
+  geojson: {
+    label: 'GeoJSON',
+    extension: 'geojson',
+    mime: 'application/geo+json',
+    routes: true,
+    build: (pts, _name, routes) => toGeoJson(pts, routes),
+  },
   csv: { label: 'CSV', extension: 'csv', mime: 'text/csv;charset=utf-8', build: (pts) => toCsv(pts) },
-  pr: { label: 'מרשם Evo', extension: 'pr', mime: 'application/octet-stream', build: toPrescription },
+  pr: {
+    label: 'מרשם Evo',
+    extension: 'pr',
+    mime: 'application/octet-stream',
+    build: (pts, name) => toPrescription(pts, name),
+  },
 };
 
 /* ---------------------------------- import --------------------------------- */
@@ -158,7 +216,7 @@ function fromKml(text) {
 
 function fromGpx(text) {
   const out = [];
-  for (const [, attrs, body] of text.matchAll(/<(?:wpt|rtept)\b([^>]*)>([\s\S]*?)<\/(?:wpt|rtept)>/gi)) {
+  for (const [, attrs, body] of text.matchAll(/<wpt\b([^>]*)>([\s\S]*?)<\/wpt>/gi)) {
     const lat = Number((attrs.match(/lat="([^"]+)"/) || [])[1]);
     const lon = Number((attrs.match(/lon="([^"]+)"/) || [])[1]);
     out.push({ name: tagText(body, 'name'), lat, lon });
@@ -227,4 +285,74 @@ export function importFile(filename, text) {
     points = data.sketches ? fromPrescription(data) : fromGeoJson(data);
   }
   return points.filter(isValidLatLon).map((p, i) => ({ ...p, name: p.name || `נקודה ${i + 1}` }));
+}
+
+/* ------------------------------ route import ------------------------------ */
+
+const latLonAttrs = (attrs) => [
+  Number((attrs.match(/\blat="([^"]+)"/) || [])[1]),
+  Number((attrs.match(/\blon="([^"]+)"/) || [])[1]),
+];
+
+function routesFromKml(text) {
+  const out = [];
+  for (const [, body] of text.matchAll(/<(?:\w+:)?Placemark\b[^>]*>([\s\S]*?)<\/(?:\w+:)?Placemark>/gi)) {
+    const line = body.match(/<(?:\w+:)?LineString\b[^>]*>([\s\S]*?)<\/(?:\w+:)?LineString>/i);
+    if (!line) continue;
+    const coords = tagText(line[1], 'coordinates')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((c) => {
+        const [lon, lat] = c.split(',').map(Number);
+        return [lat, lon];
+      });
+    out.push({ name: tagText(body, 'name'), coords });
+  }
+  return out;
+}
+
+function routesFromGpx(text) {
+  const out = [];
+  for (const [, tag, body] of text.matchAll(/<(trk|rte)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    const pointTag = tag.toLowerCase() === 'trk' ? 'trkpt' : 'rtept';
+    const coords = [...body.matchAll(new RegExp(`<${pointTag}\\b([^>]*?)\\/?>`, 'gi'))].map((m) => latLonAttrs(m[1]));
+    out.push({ name: tagText(body.replace(/<(trkseg|rtept|trkpt)\b[\s\S]*$/i, ''), 'name'), coords });
+  }
+  return out;
+}
+
+function routesFromGeoJson(data) {
+  const features = data.type === 'FeatureCollection' ? data.features : data.type === 'Feature' ? [data] : [];
+  const out = [];
+  for (const f of features) {
+    const g = f && f.geometry;
+    const lines = g?.type === 'LineString' ? [g.coordinates] : g?.type === 'MultiLineString' ? g.coordinates : [];
+    for (const line of lines)
+      out.push({
+        name: (f.properties && (f.properties.name || f.properties.title)) || '',
+        coords: (line || []).map(([lon, lat]) => [lat, lon]),
+      });
+  }
+  return out;
+}
+
+/**
+ * Reads drawn routes (lines) from a KML, GPX or GeoJSON file; other formats have none.
+ * @param {string} filename
+ * @param {string} text
+ * @returns {Array<{ id: string, name: string, coords: Array<[number, number]> }>}
+ */
+export function importRoutes(filename, text) {
+  const ext = filename.toLowerCase().split('.').pop();
+  let routes = [];
+  if (ext === 'kml' || /<kml\b/i.test(text)) routes = routesFromKml(text);
+  else if (ext === 'gpx' || /<gpx\b/i.test(text)) routes = routesFromGpx(text);
+  else if (ext !== 'csv') {
+    try {
+      routes = routesFromGeoJson(JSON.parse(text));
+    } catch {
+      routes = [];
+    }
+  }
+  return sanitizeRoutes(routes);
 }

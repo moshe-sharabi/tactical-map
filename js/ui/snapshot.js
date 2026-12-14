@@ -6,6 +6,7 @@
 import { retriesFor, tileUrl } from '../core/layers.js';
 import { gridLines, metersPerPixel, niceLength, toImage } from '../core/snapshot.js';
 import { formatDistance } from '../geo/measure.js';
+import { routeLength } from '../core/route.js';
 
 const COLORS = {
   signal: '#e2520c',
@@ -14,6 +15,7 @@ const COLORS = {
   ink2: '#4a535c',
   paper: '#ffffff',
   overlay: '#0a7ea8',
+  route: '#7c3aed',
   missing: '#d9dcdf',
 };
 const SANS = "'Plex Hebrew', system-ui, sans-serif";
@@ -168,6 +170,45 @@ function drawRoute(ctx, plan, points, k) {
   ctx.restore();
 }
 
+/** Drawn routes: a solid line on a white casing, and the name with the length at the end. */
+function drawTracks(ctx, plan, routes, k) {
+  for (const r of routes) {
+    const pts = r.coords.map(([lat, lon]) => toImage(plan, lat, lon));
+    ctx.save();
+    polyline(ctx, pts);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 7 * k;
+    ctx.stroke();
+    polyline(ctx, pts);
+    ctx.strokeStyle = COLORS.route;
+    ctx.lineWidth = 4 * k;
+    ctx.stroke();
+    ctx.restore();
+
+    const end = pts.at(-1);
+    if (end.x < 0 || end.y < 0 || end.x > plan.width || end.y > plan.height) continue;
+    const text = `${r.name} · ${formatDistance(routeLength(r.coords))}`;
+    ctx.font = `600 ${12 * k}px ${SANS}`;
+    const pad = 5 * k;
+    const w = ctx.measureText(text).width + pad * 2;
+    const h = 22 * k;
+    let x = end.x + 8 * k;
+    if (x + w > plan.width - 2) x = end.x - 8 * k - w;
+    const y = Math.min(Math.max(end.y - h / 2, 2), plan.height - h - 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    roundRect(ctx, x, y, w, h, 3 * k);
+    ctx.fill();
+    ctx.strokeStyle = COLORS.route;
+    ctx.lineWidth = 1.5 * k;
+    ctx.stroke();
+    ctx.fillStyle = COLORS.ink;
+    ctx.textBaseline = 'middle';
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'right';
+    ctx.fillText(text, x + w - pad, y + h / 2);
+  }
+}
+
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h);
@@ -316,7 +357,8 @@ function drawFooter(ctx, plan, info, k) {
  * @param {import('../core/snapshot.js').Bounds} job.bounds
  * @param {Array<{index: number, name: string, lat: number, lon: number}>} job.points
  * @param {Array<{coordinates: Array<[number, number]>}>} job.polygons
- * @param {boolean} job.route
+ * @param {boolean} job.route  a line between the points, in order
+ * @param {Array<{name: string, coords: Array<[number, number]>}>} [job.routes]  drawn routes
  * @param {'utm'|'itm'|null} job.grid
  * @param {(p: {lat: number, lon: number}) => string} job.describe  coordinate text for a point
  * @param {{ title: string, corners: string, date: string }} job.caption
@@ -369,6 +411,7 @@ export async function renderSnapshot(job) {
   drawPolygons(ctx, plan, job.polygons || [], k);
   if (job.grid) drawGrid(ctx, plan, job.bounds, job.grid, k);
   if (job.route) drawRoute(ctx, plan, job.points, k);
+  drawTracks(ctx, plan, job.routes || [], k);
   drawPoints(ctx, plan, job.points, job.describe, k);
   drawScaleAndNorth(ctx, plan, (job.bounds.north + job.bounds.south) / 2, k);
   const attribution = [...new Set(layers.map((l) => l.attribution))].join(' · ');

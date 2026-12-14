@@ -10,10 +10,12 @@ import {
   segmentsToText,
   wazeUrl,
 } from './core/formats.js';
-import { EXPORTERS, exportName, importFile } from './core/io.js';
+import { EXPORTERS, exportName, importFile, importRoutes } from './core/io.js';
 import { parseText } from './core/parse.js';
 import { buildPoints, emptyEdits, newExtraKey, pruneEdits } from './core/points.js';
 import { decodeShareHash, encodeShareHash } from './core/share.js';
+import { resolveShortLink } from './core/worker.js';
+import { newRouteId, routeLegs, routeLength, sanitizeRoutes } from './core/route.js';
 import { formatDistance, inverse, toMils } from './geo/measure.js';
 import { $, coord, h, icon } from './ui/dom.js';
 import { copyText, download, toast } from './ui/feedback.js';
@@ -44,6 +46,10 @@ const state = {
   expanded: /** @type {string|null} */ (null),
   selected: /** @type {string|null} */ (null),
   me: /** @type {{lat: number, lon: number}|null} */ (null),
+  /** @type {import('./core/route.js').Route[]} */
+  routes: [],
+  openRoute: /** @type {string|null} */ (null),
+  renamingRoute: /** @type {string|null} */ (null),
   elevations: new Map(),
 };
 
@@ -101,10 +107,18 @@ function recompute() {
 let historyTimer = 0;
 let sessionTimer = 0;
 
+const saveNow = () => saveSession({ text: state.text, edits: state.edits, routes: state.routes });
+
 function persist() {
   clearTimeout(sessionTimer);
-  sessionTimer = setTimeout(() => saveSession({ text: state.text, edits: state.edits }), 300);
+  sessionTimer = setTimeout(saveNow, 300);
 }
+
+// A save still waiting when the page closes or reloads would be lost.
+addEventListener('pagehide', () => {
+  clearTimeout(sessionTimer);
+  saveNow();
+});
 
 function setText(text, { fromUser = true } = {}) {
   state.text = text;
@@ -112,12 +126,50 @@ function setText(text, { fromUser = true } = {}) {
   state.parsed = parseText(text);
   state.edits = pruneEdits(state.edits, state.parsed.detections);
   recompute();
+  resolveShortLinks();
   render({ fit: true });
   persist();
   if (fromUser) {
     clearTimeout(historyTimer);
     historyTimer = setTimeout(() => addToHistory(state.text, state.parsed.detections.length), 1500);
   }
+}
+
+/** Short links being opened by the Worker ('pending') or that it couldn't open ('failed'). */
+const shortLinks = new Map();
+
+function resolveShortLinks() {
+  for (const { raw } of state.parsed.unresolved) {
+    if (shortLinks.has(raw)) continue;
+    shortLinks.set(raw, 'pending');
+    resolveShortLink(raw).then((full) => {
+      if (!full) {
+        shortLinks.set(raw, 'failed');
+        render();
+        return;
+      }
+      shortLinks.delete(raw);
+      // The full link replaces the short one, so the message, history and share link all carry it.
+      if (state.text.includes(raw)) setText(state.text.split(raw).join(full), { fromUser: false });
+    });
+  }
+}
+
+function setRoutes(routes) {
+  state.routes = routes;
+  if (state.openRoute && !routes.some((r) => r.id === state.openRoute)) state.openRoute = null;
+  map?.setRoutes(routes);
+  renderStatus();
+  renderPoints();
+  renderActions();
+  persist();
+}
+
+/** Adds routes from a file or link, with ids that don't clash with the routes already here. */
+function addRoutes(routes) {
+  const added = [];
+  for (const r of routes) added.push({ ...r, id: newRouteId([...state.routes, ...added]) });
+  setRoutes([...state.routes, ...added]);
 }
 
 function edit(mutator, { fit = false } = {}) {
@@ -148,13 +200,23 @@ function renderStatus() {
   const polygons = new Set(state.points.flatMap((p) => p.polygons));
   const status = $('status');
   status.replaceChildren();
+  const r = state.routes.length;
+  const routesText = r ? (r === 1 ? 'ציר אחד' : `${r} צירים`) : '';
   if (n) {
     status.append(h('strong', { text: n === 1 ? 'נקודה אחת' : `${n} נקודות` }));
+    if (r) status.append(` · ${routesText}`);
     if (polygons.size) status.append(` · בראשית ${[...polygons].join(', ')}`);
+  } else if (r && !state.text.trim()) {
+    status.append(h('strong', { text: routesText }));
   } else if (state.text.trim()) {
-    status.textContent = state.parsed.unresolved.length ? 'קישור מקוצר' : 'לא זוהו נ.צ.';
+    const opening = state.parsed.unresolved.some((u) => shortLinks.get(u.raw) === 'pending');
+    status.textContent = opening
+      ? 'פותח קישור מקוצר…'
+      : state.parsed.unresolved.length
+        ? 'קישור מקוצר'
+        : 'לא זוהו נ.צ.';
   }
-  $('clearBtn').hidden = !state.text && !state.edits.extra.length;
+  $('clearBtn').hidden = !state.text && !state.edits.extra.length && !state.routes.length;
   $('pointsCount').textContent = n ? String(n) : '';
 }
 
@@ -187,7 +249,9 @@ function renderTabs() {
 
 function renderActions() {
   const has = state.points.length > 0;
-  for (const id of ['copyBtn', 'shareBtn', 'exportBtn']) /** @type {HTMLButtonElement} */ ($(id)).disabled = !has;
+  const any = has || state.routes.length > 0;
+  /** @type {HTMLButtonElement} */ ($('copyBtn')).disabled = !has;
+  for (const id of ['shareBtn', 'exportBtn']) /** @type {HTMLButtonElement} */ ($(id)).disabled = !any;
 }
 
 function renderMap(fit) {
@@ -204,6 +268,14 @@ function renderMap(fit) {
 
 function unresolvedNotice() {
   if (!state.parsed.unresolved.length) return null;
+  const failed = state.parsed.unresolved.filter((u) => shortLinks.get(u.raw) !== 'pending');
+  if (!failed.length)
+    return h(
+      'div.notice',
+      { role: 'status' },
+      icon('loader-circle', 'spin'),
+      h('p', { text: 'פותח את הקישור המקוצר…' }),
+    );
   return h(
     'div.notice',
     { role: 'note' },
@@ -212,9 +284,9 @@ function unresolvedNotice() {
       'div',
       null,
       h('p', {
-        text: 'קישור מקוצר לא מכיל את המיקום, ואפשר לקרוא אותו רק בדפדפן. פתח אותו, העתק את הכתובת המלאה מהדפדפן והדבק אותה כאן.',
+        text: 'לא הצלחתי לפתוח את הקישור המקוצר (אין חיבור, או שהקישור לא מוביל למיקום). פתח אותו, העתק את הכתובת המלאה מהדפדפן והדבק אותה כאן.',
       }),
-      ...state.parsed.unresolved.map((u) =>
+      ...failed.map((u) =>
         h(
           'a.btn-text',
           { href: u.raw, target: '_blank', rel: 'noopener noreferrer' },
@@ -410,7 +482,8 @@ function renderPoints() {
   const notice = unresolvedNotice();
 
   if (!state.points.length) {
-    view.replaceChildren(...[notice, state.text.trim() ? null : emptyState()].filter(Boolean));
+    const empty = state.text.trim() || state.routes.length ? null : emptyState();
+    view.replaceChildren(...[notice, empty].filter(Boolean));
     if (state.text.trim() && !notice) {
       view.append(
         h(
@@ -422,6 +495,7 @@ function renderPoints() {
         ),
       );
     }
+    if (state.routes.length) view.append(...routesSection());
     return;
   }
 
@@ -459,7 +533,88 @@ function renderPoints() {
       expanded ? pointDetails(p) : null,
     );
   });
-  view.replaceChildren(...[notice, h('ol.points', null, ...items)].filter(Boolean));
+  view.replaceChildren(...[notice, h('ol.points', null, ...items), ...routesSection()].filter(Boolean));
+}
+
+/* ---------------------------------- routes --------------------------------- */
+
+const isNarrow = () => matchMedia('(max-width: 959.98px)').matches;
+
+function routeItem(r) {
+  const legs = routeLegs(r.coords);
+  const open = state.openRoute === r.id;
+  const action = (text, onclick) => h('button.btn-text', { type: 'button', text, onclick });
+  const name =
+    state.renamingRoute === r.id
+      ? h('input.route-name-input', {
+          type: 'text',
+          value: r.name,
+          'aria-label': 'שם הציר',
+          maxlength: '80',
+          onkeydown: (e) => {
+            if (e.key === 'Enter') e.target.blur();
+            if (e.key === 'Escape') ((state.renamingRoute = null), renderPoints());
+          },
+          onblur: (e) => {
+            const value = e.target.value.trim();
+            state.renamingRoute = null;
+            setRoutes(state.routes.map((x) => (x.id === r.id && value ? { ...x, name: value.slice(0, 80) } : x)));
+          },
+        })
+      : h('span.route-name', { text: r.name });
+  return h(
+    'li.route',
+    { 'data-route': r.id },
+    h('div.route-row', null, h('span.route-swatch', { 'aria-hidden': 'true' }), name),
+    h('div.route-meta', {
+      text: `${formatDistance(routeLength(r.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}`,
+    }),
+    open
+      ? h(
+          'ol.route-legs',
+          null,
+          ...legs.map((leg, i) =>
+            h(
+              'li',
+              null,
+              h('span', { text: `${i + 1}.` }),
+              h('span', { dir: 'ltr', text: formatDistance(leg.distance) }),
+              h('span', { dir: 'ltr', text: bearingText(leg.bearing) }),
+            ),
+          ),
+        )
+      : null,
+    h(
+      'div.route-actions',
+      null,
+      action('במפה', () => {
+        if (isNarrow()) setTab('map');
+        requestAnimationFrame(() => map?.focusRoute(r.id));
+      }),
+      action(open ? 'הסתר מקטעים' : 'מקטעים', () => {
+        state.openRoute = open ? null : r.id;
+        renderPoints();
+      }),
+      action('שנה שם', () => {
+        state.renamingRoute = r.id;
+        renderPoints();
+        /** @type {HTMLInputElement|null} */ (document.querySelector('.route-name-input'))?.select();
+      }),
+      action('המשך ציור', () => {
+        if (isNarrow()) setTab('map');
+        map?.drawRoute(r.id);
+      }),
+      action('מחק', () => {
+        setRoutes(state.routes.filter((x) => x.id !== r.id));
+        toast(`"${r.name}" נמחק`);
+      }),
+    ),
+  );
+}
+
+function routesSection() {
+  if (!state.routes.length) return [];
+  return [h('h2.routes-title', { text: 'צירים' }), h('ol.routes', null, ...state.routes.map(routeItem))];
 }
 
 function toggleExpanded(key) {
@@ -564,11 +719,11 @@ async function copyMessage() {
 
 function shareUrl() {
   const base = location.href.split('#')[0].split('?')[0];
-  return base + encodeShareHash(state.points);
+  return base + encodeShareHash(state.points, state.routes);
 }
 
 async function share() {
-  const text = convertedText();
+  const text = state.points.length ? convertedText() : state.routes.map((r) => r.name).join(', ');
   const url = shareUrl();
   if (navigator.share) {
     try {
@@ -584,21 +739,26 @@ async function share() {
 function exportFile(id) {
   const exporter = EXPORTERS[id];
   const name = exportName(state.points);
-  download(`${name}.${exporter.extension}`, exporter.build(state.points, name), exporter.mime);
+  download(`${name}.${exporter.extension}`, exporter.build(state.points, name, state.routes), exporter.mime);
   closeSheet();
   toast(`נשמר ${name}.${exporter.extension}`);
 }
 
 async function importFromFile(file) {
   try {
-    const points = importFile(file.name, await file.text());
-    if (!points.length) {
-      toast('לא נמצאו נקודות בקובץ');
+    const text = await file.text();
+    const points = importFile(file.name, text);
+    const routes = importRoutes(file.name, text);
+    if (!points.length && !routes.length) {
+      toast('לא נמצאו נקודות או צירים בקובץ');
       return;
     }
-    addExtra(points, 'file');
+    if (points.length) addExtra(points, 'file');
+    if (routes.length) addRoutes(routes);
     closeSheet();
-    toast(`נטענו ${points.length} נקודות מ-${file.name}`);
+    const parts = [points.length ? `${points.length} נקודות` : '', routes.length ? `${routes.length} צירים` : ''];
+    toast(`נטענו ${parts.filter(Boolean).join(' ו')} מ-${file.name}`);
+    if (!points.length) map?.fit();
   } catch (err) {
     toast(err instanceof Error ? err.message : 'הקובץ לא נקרא');
   }
@@ -608,6 +768,7 @@ function clearAll() {
   state.edits = emptyEdits();
   state.expanded = null;
   state.selected = null;
+  setRoutes([]);
   setText('', { fromUser: false });
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   input.focus();
@@ -618,7 +779,7 @@ const ACTIONS = {
   clear: clearAll,
   copyMessage,
   share,
-  export: () => openExportSheet({ count: state.points.length, onExport: exportFile }),
+  export: () => openExportSheet({ count: state.points.length, routes: state.routes.length, onExport: exportFile }),
   history: () => openHistorySheet({ onRestore: (text) => (closeSheet(), setText(text)) }),
   theme: () => {
     const next = THEME_ORDER[(THEME_ORDER.indexOf(resolvedTheme()) + 1) % THEME_ORDER.length];
@@ -680,6 +841,7 @@ function initMap() {
         viewZoom,
         map: map.snapshotContext(),
         points: state.points,
+        routes: state.routes,
         describe,
         fileName: exportName(state.points),
         onClose: () => map.clearSelection(),
@@ -697,6 +859,11 @@ function initMap() {
       state.me = me;
       if (state.expanded) renderPoints();
     },
+    onRoutes: (routes) => {
+      const added = routes.length > state.routes.length;
+      setRoutes(routes);
+      if (added) toast(`"${routes.at(-1).name}" נשמר`);
+    },
     notify: toast,
   });
 }
@@ -708,19 +875,21 @@ function readIncoming() {
     history.replaceState(null, '', location.pathname + location.hash);
     return { text: shared };
   }
-  const points = decodeShareHash(location.hash);
-  if (points) return { points };
+  const link = decodeShareHash(location.hash);
+  if (link) return { shared: link };
   return null;
 }
 
-/** Replaces the workspace with the points of a shared link (#p=…). */
-function openShared(points) {
+/** Replaces the workspace with the points and routes of a shared link (#p=…&r=…). */
+function openShared({ points, routes }) {
   state.edits = emptyEdits();
   state.expanded = null;
   state.selected = null;
   setText('', { fromUser: false });
-  addExtra(points, 'link');
-  setTab(matchMedia('(max-width: 959.98px)').matches ? 'map' : 'points');
+  setRoutes(routes);
+  if (points.length) addExtra(points, 'link');
+  else map?.fit();
+  setTab(isNarrow() ? 'map' : 'points');
 }
 
 function init() {
@@ -731,8 +900,9 @@ function init() {
 
   const incoming = readIncoming();
   const session = loadSession();
+  if (session) setRoutes(sanitizeRoutes(session.routes));
   if (incoming?.text) setText(incoming.text);
-  else if (incoming?.points) openShared(incoming.points);
+  else if (incoming?.shared) openShared(incoming.shared);
   else if (session) {
     state.edits = { ...emptyEdits(), ...session.edits };
     setText(session.text || '', { fromUser: false });
@@ -741,8 +911,8 @@ function init() {
   input.addEventListener('input', () => setText(input.value));
   // A shared link opened in a tab that already runs the app only changes the hash.
   window.addEventListener('hashchange', () => {
-    const points = decodeShareHash(location.hash);
-    if (points) openShared(points);
+    const shared = decodeShareHash(location.hash);
+    if (shared) openShared(shared);
   });
 
   document.addEventListener('click', (e) => {
