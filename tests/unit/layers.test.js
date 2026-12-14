@@ -104,8 +104,17 @@ test('a map zoomed out past its tiles hands over to its stand-in', () => {
   assert.equal(sourceAtZoom(topo, 14), topo);
   assert.equal(sourceAtZoom(topo, 12).id, 'topo');
   assert.equal(sourceAtZoom(getBase('google'), 3).id, 'google');
-  for (const s of BASE_SOURCES.filter((s) => s.minNativeZoom)) {
-    assert.ok(s.fallback && getBase(s.fallback).id === s.fallback, s.id);
-    assert.ok(!getBase(s.fallback).minNativeZoom, `${s.id}: the stand-in covers every zoom`);
+  for (const s of BASE_SOURCES.filter((s) => s.fallback)) {
+    assert.ok(getBase(s.fallback).id === s.fallback, s.id);
+    assert.ok(!getBase(s.fallback).fallback, `${s.id}: the stand-in shows at every zoom`);
   }
+});
+
+test('a map without a stand-in keeps its shallowest tiles zoomed out, only where it has them', () => {
+  for (const s of [...BASE_SOURCES, ...OVERLAY_SOURCES].filter((s) => s.minNativeZoom && !s.fallback)) {
+    // Shrinking zoom-7 tiles down to zoom 3 over a whole screen would be thousands of tiles.
+    assert.ok(s.bounds, `${s.id} is limited to its area`);
+  }
+  assert.equal(getBase('govmap-latest').minNativeZoom, 7);
+  assert.equal(getBase('govmap-ortho').minNativeZoom, 8);
 });

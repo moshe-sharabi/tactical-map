@@ -4,7 +4,7 @@
  * The colors are fixed (not the app theme): the image is a document that outlives the screen.
  */
 import { retriesFor, tileUrl } from '../core/layers.js';
-import { gridLines, metersPerPixel, niceLength, toImage } from '../core/snapshot.js';
+import { TILE_SIZE, gridLines, metersPerPixel, niceLength, planSnapshot, toImage } from '../core/snapshot.js';
 import { formatDistance } from '../geo/measure.js';
 import { arrowsAlong, routeColor, routeLength } from '../core/route.js';
 
@@ -371,6 +371,16 @@ function drawFooter(ctx, plan, info, k) {
 }
 
 /**
+ * The tiles of one layer for an image: at the image's zoom, or at the nearest zoom the layer has
+ * (clamped to its shallowest and deepest), with the scale to draw them at.
+ */
+function layerPlan(plan, bounds, layer) {
+  const z = Math.min(layer.maxNativeZoom ?? plan.zoom, Math.max(layer.minNativeZoom ?? 0, plan.zoom));
+  if (z === plan.zoom) return { ...plan, scale: 1 };
+  return { ...planSnapshot(bounds, z), scale: 2 ** (plan.zoom - z) };
+}
+
+/**
  * @param {object} job
  * @param {import('../core/layers.js').MapSource} job.source
  * @param {import('../core/layers.js').MapSource[]} job.overlays
@@ -404,30 +414,45 @@ export async function renderSnapshot(job) {
   ctx.fillRect(0, 0, plan.width, plan.height);
 
   const layers = [source, ...overlays];
-  const total = plan.tiles.length * layers.length;
+  // Each layer at the zoom it has tiles for: an overlay that stops shallower than the image (labels at
+  // 16 under an aerial at 18) is fetched at its deepest zoom and enlarged, as the map on screen does.
+  const plans = layers.map((layer) => layerPlan(plan, job.bounds, layer));
+  const total = plans.reduce((sum, lp) => sum + lp.tiles.length, 0);
   let done = 0;
   // Fetch everything first, then draw in layer order so overlays always land on top.
-  const bitmaps = layers.map(() => new Array(plan.tiles.length));
+  const bitmaps = plans.map((lp) => new Array(lp.tiles.length));
   const tasks = [];
   layers.forEach((layer, li) =>
-    plan.tiles.forEach((t, ti) =>
+    plans[li].tiles.forEach((t, ti) =>
       tasks.push(async () => {
-        bitmaps[li][ti] = await loadTile(layer, t, plan.zoom, job.signal);
+        bitmaps[li][ti] = await loadTile(layer, t, plans[li].zoom, job.signal);
       }),
     ),
   );
   const failed = await runAll(tasks, job.signal, () => job.onProgress?.(++done, total));
-  layers.forEach((_, li) =>
-    plan.tiles.forEach((t, ti) => {
+  ctx.imageSmoothingQuality = 'high';
+  layers.forEach((_, li) => {
+    const lp = plans[li];
+    plans[li].tiles.forEach((t, ti) => {
       const bmp = bitmaps[li][ti];
       if (bmp) {
         ctx.globalAlpha = layers[li].opacity ?? 1;
-        ctx.drawImage(bmp, t.dx, t.dy);
+        if (lp.scale === 1) ctx.drawImage(bmp, t.dx, t.dy);
+        else {
+          const size = TILE_SIZE * lp.scale;
+          ctx.drawImage(
+            bmp,
+            (t.dx + lp.left) * lp.scale - plan.left,
+            (t.dy + lp.top) * lp.scale - plan.top,
+            size,
+            size,
+          );
+        }
         ctx.globalAlpha = 1;
         bmp.close?.();
       }
-    }),
-  );
+    });
+  });
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';

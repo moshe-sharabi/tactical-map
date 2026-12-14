@@ -150,9 +150,33 @@ test('point details: all representations, rename, delete', async ({ page }) => {
   await name.press('Tab');
   await expect(points(page).first().locator('.point-name')).toHaveText('מחסום');
 
-  await points(page).first().getByRole('button', { name: 'הסר' }).click();
+  await points(page).first().getByRole('button', { name: 'הסר', exact: true }).click();
   await expect(points(page)).toHaveCount(1);
   await expect(points(page).locator('.point-name')).toHaveText('שני');
+});
+
+test('remove a point from its row, and undo it', async ({ page }) => {
+  await enter(page, THREE);
+  await expect(points(page).nth(1).locator('.point-remove')).toHaveAttribute('aria-label', 'הסר את תצפית');
+  await points(page).nth(1).locator('.point-remove').click();
+  await expect(names(page)).toHaveText(['כינוס', 'מעיין']);
+  await page.locator('#toast').getByRole('button', { name: 'בטל' }).click();
+  await expect(names(page)).toHaveText(['כינוס', 'תצפית', 'מעיין']);
+  await expect(page.locator('#toast')).toContainText('בוטל');
+});
+
+test('tap a point’s name to rename it', async ({ page }) => {
+  await enter(page, THREE);
+  // The first tap opens the point; it doesn't start an edit.
+  await points(page).first().locator('.point-name').click();
+  await expect(points(page).first().locator('.point-details')).toHaveCount(1);
+  await expect(points(page).first().locator('.point-name-input')).toHaveCount(0);
+  // On the open point, the name edits.
+  await points(page).first().locator('button.point-name').click();
+  const field = points(page).first().locator('.point-name-input');
+  await field.fill('נקודת כינוס');
+  await field.press('Enter');
+  await expect(names(page)).toHaveText(['נקודת כינוס', 'תצפית', 'מעיין']);
 });
 
 test('an ambiguous grid pair can be read the other way', async ({ page }) => {
@@ -389,6 +413,29 @@ test('map image: frame the points, pick quality, download a JPEG', async ({ page
   expect(bytes[0]).toBe(0xff);
   expect(bytes[1]).toBe(0xd8);
   await expect(sheet.locator('.snapshot-progress')).toContainText('מוכן');
+});
+
+test('map image: an overlay that stops shallower than the image is enlarged, not left out', async ({ page }) => {
+  await serveTiles(page);
+  await enter(page, 'כינוס 724021/547439\nתצפית 723400/548100');
+  await openMap(page);
+  await page.locator('[data-map="layers"]').click();
+  await page.locator('#layersPanel').getByText('גבולות ושמות מקומות').click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-map="snapshot"]').click();
+  await page.getByRole('button', { name: 'סביב הנקודות' }).click();
+  const sheet = page.locator('#sheet');
+  // The deepest quality: deeper than the names layer's tiles (zoom 16).
+  await sheet.locator('input[name="quality"]').last().check();
+  const requested = [];
+  page.on('request', (r) => requested.push(r.url()));
+  const download = page.waitForEvent('download');
+  await sheet.getByRole('button', { name: 'הורד תמונה' }).click();
+  await download;
+  const names = requested.filter((u) => u.includes('Reference/World_Boundaries_and_Places'));
+  expect(names.length).toBeGreaterThan(0);
+  const zooms = names.map((u) => Number(u.match(/tile\/(\d+)\//)[1]));
+  expect(Math.max(...zooms)).toBe(16);
 });
 
 test('map image: two taps mark the corners', async ({ page }) => {
@@ -933,7 +980,7 @@ test('navigate to a point: distance, an arrow, and where the heading comes from'
   await expect(page.locator('.searchbar')).toBeHidden();
   await expect(navPanel(page).locator('.nav-title')).toHaveText('ניווט אל יעד');
   await expect(navPanel(page).locator('.nav-distance')).toHaveText(/^99\d מ׳$/);
-  await expect(navPanel(page).locator('.nav-sub')).toContainText('כיוון 0°');
+  await expect(navPanel(page).locator('.nav-sub')).toContainText('0°');
 
   // A compass facing east: the target (north) is to the left.
   await compassReads(page, 270);
@@ -973,7 +1020,7 @@ test('navigate a route: GPS heading when the compass is wrong, off-route alarm, 
   // The compass says east while the walk goes north: flagged, and the GPS course is used instead.
   await compassReads(page, 270);
   await walkNorth(page, context, 10, 200);
-  await expect(navPanel(page).locator('.nav-heading')).toHaveText('המצפן מזייף · כיוון לפי GPS');
+  await expect(navPanel(page).locator('.nav-heading')).toHaveText('GPS · המצפן מזייף');
   await expect(navPanel(page).locator('.nav-heading')).toHaveClass(/warn/);
 
   // 80 m east of the route for a few fixes.
@@ -1001,4 +1048,80 @@ test('a recording left by a closed page is kept as a route on the next visit', a
   await showList(page);
   await expect(page.locator('li.route .route-name')).toHaveText('מסלול מוקלט (שוחזר)');
   expect(await page.evaluate(() => localStorage.getItem('tm.track'))).toBeNull();
+});
+
+test('the heading source can be set by hand, and is kept', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(offset(0));
+  await enter(page, 'יעד 31.309000, 35.300000');
+  await points(page).first().locator('.point-row').click();
+  await points(page).first().getByRole('button', { name: 'נווט' }).click();
+  await compassReads(page, 270);
+  const modes = navPanel(page).getByRole('group', { name: 'מקור הכיוון' });
+  await expect(modes.getByRole('button', { name: 'אוטו' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(navPanel(page).locator('.nav-heading')).toHaveText('מצפן');
+  await modes.getByRole('button', { name: 'GPS' }).click();
+  await expect(modes.getByRole('button', { name: 'GPS' })).toHaveAttribute('aria-pressed', 'true');
+  // Standing still: no GPS course yet, even with a compass.
+  await expect(navPanel(page).locator('.nav-heading')).toHaveText('GPS · זוז לקבלת כיוון');
+  await walkNorth(page, context, 10, 120);
+  await expect(navPanel(page).locator('.nav-heading')).toHaveText(/^GPS/);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tm.settings')).navHeading)).toBe('gps');
+});
+
+test('a route that continues where the first ends is navigated next', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(offset(0));
+  const enc = (pts) =>
+    page.evaluate(
+      async (coords) => (await import('/js/core/route.js')).encodeCoords(coords),
+      pts.map((p) => [p.latitude, p.longitude]),
+    );
+  const first = await enc([offset(0), offset(200)]);
+  const second = await enc([offset(210), offset(400)]);
+  await page.goto(
+    '/#r=' +
+      [
+        `${encodeURIComponent('אחד')}~${encodeURIComponent(first)}!1d`,
+        `${encodeURIComponent('שניים')}~${encodeURIComponent(second)}!2d`,
+      ].join('&r='),
+  );
+  await showList(page);
+  await expect(page.locator('li.route')).toHaveCount(2);
+  await page.locator('li.route').first().getByRole('button', { name: 'נווט' }).click();
+  await expect(page.locator('#toast')).toContainText('2 צירים ברצף');
+  await expect(navPanel(page).locator('.nav-route')).toContainText('ציר 1 מתוך 2');
+  await walkNorth(page, context, 10, 210, 20);
+  await expect(page.locator('#toast')).toContainText('ממשיך לציר "שניים"');
+  await expect(navPanel(page).locator('.nav-route')).toContainText('ציר 2 מתוך 2');
+  await expect(navPanel(page).locator('.nav-title')).toHaveText('ניווט בציר שניים');
+});
+
+test('layers: hide the Bereshit polygons, and go back to the default map', async ({ page }) => {
+  await enter(page, THREE);
+  await openMap(page);
+  await expect(page.locator('#map path.leaflet-interactive').first()).toBeVisible();
+  await page.locator('[data-map="layers"]').click();
+  await page.locator('#layersPanel').getByLabel('פוליגוני בראשית של הנקודות').uncheck();
+  await expect(page.locator('#map path.leaflet-interactive')).toHaveCount(0);
+  await page.locator('#layersPanel').getByText('מפת רחובות · Govmap').click();
+  await page.locator('#layersPanel').getByRole('button', { name: 'חזרה לברירת המחדל' }).click();
+  await expect(page.locator('#layersPanel').getByLabel('פוליגוני בראשית של הנקודות')).toBeChecked();
+  const settings = await page.evaluate(() => JSON.parse(localStorage.getItem('tm.settings')));
+  expect(settings.base).toBe('google');
+  expect(settings.bereshit).toBe(true);
+});
+
+test('tap a route’s name to rename it; its actions are buttons', async ({ page }) => {
+  await page.goto('/#r=' + encodeURIComponent('דרך') + '~' + encodeURIComponent('_p~iF~ps|U_ulLnnqC') + '!2');
+  await showList(page);
+  await page.locator('li.route .route-name').click();
+  const field = page.locator('li.route').getByRole('textbox', { name: 'שם הציר' });
+  await field.fill('דרך חדשה');
+  await field.press('Enter');
+  await expect(page.locator('li.route .route-name')).toHaveText('דרך חדשה');
+  await page.locator('li.route').getByRole('button', { name: 'מחק את' }).click();
+  await expect(page.locator('li.route')).toHaveCount(0);
+  await page.locator('#toast').getByRole('button', { name: 'בטל' }).click();
+  await expect(page.locator('li.route .route-name')).toHaveText('דרך חדשה');
 });

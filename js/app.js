@@ -64,6 +64,7 @@ const state = {
   routes: [],
   openRoute: /** @type {string|null} */ (null),
   renamingRoute: /** @type {string|null} */ (null),
+  renamingPoint: /** @type {string|null} */ (null),
   coloringRoute: /** @type {string|null} */ (null),
   elevations: new Map(),
 };
@@ -507,10 +508,7 @@ function pointDetails(p) {
         'button.btn.btn-danger',
         {
           type: 'button',
-          onclick: () => {
-            edit((ed) => ed.hidden.push(p.key));
-            toast(`"${p.name}" הוסרה`);
-          },
+          onclick: () => removePoint(p),
         },
         icon('trash-2', 'icon-sm'),
         'הסר',
@@ -596,7 +594,7 @@ function renderPoints() {
           icon('grip-vertical'),
         ),
         h('span.pin-badge', { 'aria-hidden': 'true', text: String(p.index) }),
-        h('div.point-main', null, h('div.point-name', { text: p.name }), coord(value, 'point-coord'), metaLine(p)),
+        h('div.point-main', null, pointName(p), coord(value, 'point-coord'), metaLine(p)),
         h(
           'button.btn.btn-quiet.btn-icon.point-copy',
           {
@@ -609,6 +607,19 @@ function renderPoints() {
             },
           },
           icon('copy'),
+        ),
+        h(
+          'button.btn.btn-quiet.btn-icon.point-remove',
+          {
+            type: 'button',
+            'aria-label': `הסר את ${p.name}`,
+            title: 'הסר',
+            onclick: (e) => {
+              e.stopPropagation();
+              removePoint(p);
+            },
+          },
+          icon('trash-2'),
         ),
       ),
       expanded ? pointDetails(p) : null,
@@ -657,7 +668,8 @@ function keepTrack(coords, restored = false) {
 function routeItem(r) {
   const legs = routeLegs(r.coords);
   const open = state.openRoute === r.id;
-  const action = (text, onclick) => h('button.btn-text', { type: 'button', text, onclick });
+  const action = (text, iconName, onclick) =>
+    h('button.route-action', { type: 'button', onclick }, icon(iconName, 'icon-sm'), h('span', { text }));
   const name =
     state.renamingRoute === r.id
       ? h('input.route-name-input', {
@@ -675,7 +687,21 @@ function routeItem(r) {
             setRoutes(state.routes.map((x) => (x.id === r.id && value ? { ...x, name: value.slice(0, 80) } : x)));
           },
         })
-      : h('span.route-name', { text: r.name });
+      : h(
+          'button.route-name.editable-name',
+          {
+            type: 'button',
+            title: 'שנה שם',
+            'aria-label': `${r.name}, שנה שם`,
+            onclick: () => {
+              state.renamingRoute = r.id;
+              renderPoints();
+              /** @type {HTMLInputElement|null} */ (document.querySelector('.route-name-input'))?.select();
+            },
+          },
+          h('span', { text: r.name }),
+          icon('pencil', 'name-hint'),
+        );
   return h(
     'li.route',
     { 'data-route': r.id },
@@ -684,6 +710,16 @@ function routeItem(r) {
       null,
       h('span.route-swatch', { 'aria-hidden': 'true', style: `--swatch: ${routeColor(r)}` }),
       name,
+      h(
+        'button.btn.btn-quiet.btn-icon.route-delete',
+        {
+          type: 'button',
+          'aria-label': `מחק את ${r.name}`,
+          title: 'מחק',
+          onclick: () => undoable(`"${r.name}" נמחק`, () => setRoutes(state.routes.filter((x) => x.id !== r.id))),
+        },
+        icon('trash-2'),
+      ),
     ),
     h('div.route-meta', {
       text: `${formatDistance(routeLength(r.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}`,
@@ -712,37 +748,73 @@ function routeItem(r) {
     h(
       'div.route-actions',
       null,
-      action('במפה', () => showOnMap(() => map?.focusRoute(r.id))),
-      action('נווט', () => startNav(() => nav?.alongRoute(r, state.me))),
-      action(open ? 'הסתר מקטעים' : 'מקטעים', () => {
+      action('נווט', 'navigation', () => startNav(() => nav?.alongRoute(r, state.me, state.routes))),
+      action('במפה', 'map', () => showOnMap(() => map?.focusRoute(r.id))),
+      action(open ? 'הסתר מקטעים' : 'מקטעים', 'list-ordered', () => {
         state.openRoute = open ? null : r.id;
         renderPoints();
       }),
-      action('שנה שם', () => {
-        state.renamingRoute = r.id;
-        renderPoints();
-        /** @type {HTMLInputElement|null} */ (document.querySelector('.route-name-input'))?.select();
-      }),
-      action(r.directed ? 'בטל כיוון' : 'כיווני', () =>
+      action(r.directed ? 'בטל כיוון' : 'כיווני', 'move-right', () =>
         setRoutes(state.routes.map((x) => (x.id === r.id ? { ...x, directed: !r.directed } : x))),
       ),
       r.directed
-        ? action('הפוך כיוון', () => {
+        ? action('הפוך כיוון', 'arrow-left-right', () => {
             setRoutes(state.routes.map((x) => (x.id === r.id ? { ...x, coords: x.coords.slice().reverse() } : x)));
             toast(`הכיוון של "${r.name}" התהפך`);
           })
         : null,
-      action('צבע', () => {
+      action('צבע', 'palette', () => {
         state.coloringRoute = state.coloringRoute === r.id ? null : r.id;
         renderPoints();
       }),
-      action('המשך ציור', () => showOnMap(() => map?.drawRoute(r.id))),
-      action('מחק', () => {
-        setRoutes(state.routes.filter((x) => x.id !== r.id));
-        toast(`"${r.name}" נמחק`);
-      }),
+      action('המשך ציור', 'spline', () => showOnMap(() => map?.drawRoute(r.id))),
     ),
   );
+}
+
+/**
+ * A point's name. A tap on a closed point opens it, as anywhere on its row; on the open point the name
+ * shows a pencil, and a tap edits it in place. Two deliberate taps, so scrolling the list never starts
+ * an edit by mistake.
+ */
+function pointName(p) {
+  if (state.expanded !== p.key) return h('div.point-name', { text: p.name });
+  if (state.renamingPoint !== p.key)
+    return h(
+      'button.point-name.editable-name',
+      {
+        type: 'button',
+        title: 'שנה שם',
+        'aria-label': `${p.name}, שנה שם`,
+        onclick: (e) => {
+          e.stopPropagation();
+          state.renamingPoint = p.key;
+          renderPoints();
+          /** @type {HTMLInputElement|null} */ (document.querySelector('.point-name-input'))?.select();
+        },
+      },
+      h('span', { text: p.name }),
+      icon('pencil', 'name-hint'),
+    );
+  const stop = (e) => e.stopPropagation();
+  return h('input.point-name-input', {
+    type: 'text',
+    value: p.name,
+    'aria-label': 'שם הנקודה',
+    maxlength: '80',
+    onclick: stop,
+    onkeydown: (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') e.target.blur();
+      if (e.key === 'Escape') ((state.renamingPoint = null), renderPoints());
+    },
+    onblur: (e) => {
+      const value = e.target.value.trim();
+      state.renamingPoint = null;
+      if (value && value !== p.name) edit((ed) => (ed.overrides[p.key] = { ...ed.overrides[p.key], name: value }));
+      else renderPoints();
+    },
+  });
 }
 
 function routesSection() {
@@ -959,6 +1031,37 @@ async function importFromFile(file) {
   }
 }
 
+/**
+ * Runs a change that removes something, then offers to take it back: the message, the points' edits and
+ * the routes as they were before.
+ */
+function undoable(message, change) {
+  const before = { text: state.text, edits: structuredClone(state.edits), routes: state.routes.slice() };
+  change();
+  toast(message, {
+    label: 'בטל',
+    run: () => {
+      state.text = before.text;
+      if (input.value !== before.text) input.value = before.text;
+      state.parsed = parseText(before.text);
+      state.edits = before.edits;
+      recompute();
+      render();
+      setRoutes(before.routes);
+      persist();
+      toast('בוטל');
+    },
+  });
+}
+
+/** Removes a point from the list (the message itself is untouched). */
+function removePoint(p) {
+  undoable(`"${p.name}" הוסרה`, () => {
+    if (state.expanded === p.key) state.expanded = null;
+    edit((ed) => ed.hidden.push(p.key));
+  });
+}
+
 function clearAll() {
   // The message stays in history, so it can be brought back.
   if (state.text.trim()) addToHistory(state.text, state.parsed.detections.length);
@@ -983,10 +1086,7 @@ function confirmClear() {
     title: 'לנקות את המסך?',
     message: `יימחקו ${parts.join(', ').replace(/, ([^,]*)$/, ' ו$1')}. ההודעה נשמרת בהיסטוריה.`,
     confirm: 'נקה הכל',
-    onConfirm: () => {
-      clearAll();
-      toast('המסך נוקה');
-    },
+    onConfirm: () => undoable('המסך נוקה', clearAll),
   });
 }
 
@@ -1108,6 +1208,8 @@ function initNav() {
       if (state.expanded) renderPoints();
     },
     onTrack: (coords) => keepTrack(coords),
+    headingMode: () => settings.navHeading,
+    onHeadingMode: (mode) => updateSettings({ navHeading: mode }),
   });
   // The panel's height decides where the map tools start and what part of the map is uncovered.
   new ResizeObserver(() => {

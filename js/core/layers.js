@@ -12,6 +12,12 @@ import { WORKER_URL } from './worker.js';
 const GOVMAP_ATTRIBUTION = '© המרכז למיפוי ישראל · GovMap';
 
 /** A GovMap basemap layer, served through the Worker. Zoom ranges were measured across Israel. */
+/** Around Israel, with a margin: GovMap tiles exist only here, so zoomed out the map asks for just these. */
+export const ISRAEL_TILE_BOUNDS = /** @type {[[number, number], [number, number]]} */ ([
+  [29.2, 33.8],
+  [33.6, 36.2],
+]);
+
 function govmap(id, name, path, ext, fields) {
   return {
     id,
@@ -21,6 +27,9 @@ function govmap(id, name, path, ext, fields) {
     url: `${WORKER_URL}/govmap/${path}/{z}/{x}/{y}.${ext}`,
     attribution: GOVMAP_ATTRIBUTION,
     imagery: ext === 'jpg',
+    // GovMap has tiles only from zoom 7 or so, and only around Israel (measured per source).
+    minNativeZoom: 7,
+    bounds: ISRAEL_TILE_BOUNDS,
     ...fields,
   };
 }
@@ -37,8 +46,10 @@ function govmap(id, name, path, ext, fields) {
  * @property {number} maxNativeZoom deepest zoom with real tiles across Israel (checked per source: deeper
  *   requests return a placeholder or an error); the map enlarges these tiles beyond it
  * @property {number} [minZoom]
- * @property {number} [minNativeZoom] shallowest zoom with tiles; zoomed further out the map shows `fallback`
+ * @property {number} [minNativeZoom] shallowest zoom with tiles; zoomed further out the map shrinks these
+ *   tiles, or shows `fallback` when there is one
  * @property {string} [fallback]    id of the base source shown when zoomed out past minNativeZoom
+ * @property {[[number, number], [number, number]]} [bounds] the only area with tiles (south-west, north-east)
  * @property {string} attribution
  * @property {boolean} [imagery]    photo tiles: exported as JPEG
  * @property {string} [note]        short hint shown in the menu
@@ -207,18 +218,40 @@ export const BASE_SOURCES = [
   govmap('govmap-ortho', 'תצלום אוויר 2025', 'tms/orto2025me_update', 'jpg', {
     group: 'more',
     maxNativeZoom: 20,
+    minNativeZoom: 8,
     note: 'כל הארץ, חד',
   }),
   govmap('govmap-cir', 'תצלום אינפרא-אדום 2025', 'tms/orto2025me_cir', 'jpg', {
     group: 'more',
     maxNativeZoom: 20,
+    minNativeZoom: 4,
     note: 'צמחייה באדום',
   }),
-  govmap('govmap-2023', 'תצלום אוויר 2023', 'tms/orto2023me', 'jpg', { group: 'more', maxNativeZoom: 20 }),
-  govmap('govmap-2019', 'תצלום אוויר 2019', 'tms/orto2019me', 'jpg', { group: 'more', maxNativeZoom: 19 }),
-  govmap('govmap-2013', 'תצלום אוויר 2013', 'tms/orto2013me', 'jpg', { group: 'more', maxNativeZoom: 19 }),
-  govmap('govmap-2008', 'תצלום אוויר 2008', 'tms/orto2008me', 'jpg', { group: 'more', maxNativeZoom: 18 }),
-  govmap('govmap-2003', 'תצלום אוויר 2003', 'tms/orto2003me', 'jpg', { group: 'more', maxNativeZoom: 17 }),
+  govmap('govmap-2023', 'תצלום אוויר 2023', 'tms/orto2023me', 'jpg', {
+    group: 'more',
+    maxNativeZoom: 20,
+    minNativeZoom: 4,
+  }),
+  govmap('govmap-2019', 'תצלום אוויר 2019', 'tms/orto2019me', 'jpg', {
+    group: 'more',
+    maxNativeZoom: 19,
+    minNativeZoom: 4,
+  }),
+  govmap('govmap-2013', 'תצלום אוויר 2013', 'tms/orto2013me', 'jpg', {
+    group: 'more',
+    maxNativeZoom: 19,
+    minNativeZoom: 4,
+  }),
+  govmap('govmap-2008', 'תצלום אוויר 2008', 'tms/orto2008me', 'jpg', {
+    group: 'more',
+    maxNativeZoom: 18,
+    minNativeZoom: 4,
+  }),
+  govmap('govmap-2003', 'תצלום אוויר 2003', 'tms/orto2003me', 'jpg', {
+    group: 'more',
+    maxNativeZoom: 17,
+    minNativeZoom: 4,
+  }),
   govmap('govmap-en', 'מפת רחובות באנגלית', 'backgroundMaps/streets_and_buildings_ENG_12_2025', 'png', {
     group: 'more',
     maxNativeZoom: 19,
@@ -240,6 +273,8 @@ export const BASE_SOURCES = [
     scheme: 'xyz',
     url: 'https://cdnil.govmap.gov.il/xyz/heb/{z}/{x}/{y}.png',
     maxNativeZoom: 15,
+    minNativeZoom: 7,
+    bounds: ISRAEL_TILE_BOUNDS,
     bytesPerPixel: [0.15, 1.1],
     attribution: GOVMAP_ATTRIBUTION,
     note: 'עד זום 15, בלי שרת הביניים',
@@ -303,7 +338,6 @@ export const OVERLAY_SOURCES = [
   govmap('govmap-labels', 'כבישים ושמות', 'backgroundMaps/labels_and_line_6_2026', 'png', {
     group: 'main',
     maxNativeZoom: 19,
-    minZoom: 7,
     imagery: false,
   }),
   {

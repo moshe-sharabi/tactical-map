@@ -6,6 +6,7 @@
 import {
   arrivalRadius,
   createHeadingTracker,
+  chainRoutes,
   createRouteFollower,
   createTrackRecorder,
   eta,
@@ -13,9 +14,9 @@ import {
   formatSpeed,
   headingFromOrientation,
   normalize,
-  orientRoute,
   relativeBearing,
 } from '../core/nav.js';
+import { routeLength } from '../core/route.js';
 import { formatDistance, inverse } from '../geo/measure.js';
 import { h, icon } from './dom.js';
 
@@ -23,34 +24,44 @@ import { h, icon } from './dom.js';
 
 const TRACK_KEY = 'tm.track';
 
-/** What the heading chip says, and whether it is a warning. */
+/** What the heading line says, and whether it is a warning. */
 const HEADING_TEXT = {
   compass: {
     ok: ['מצפן', false],
-    suspect: ['מצפן חשוד: בדוק בהליכה', true],
+    suspect: ['מצפן חשוד: לא תואם את כיוון ההליכה', true],
     inaccurate: ['מצפן לא מדויק: הזז את הטלפון בצורת 8', true],
   },
   gps: {
-    suspect: ['המצפן מזייף · כיוון לפי GPS', true],
-    inaccurate: ['מצפן לא מדויק · כיוון לפי GPS', true],
-    denied: ['אין הרשאת מצפן · כיוון לפי GPS', true],
-    'needs-permission': ['אין הרשאת מצפן · כיוון לפי GPS', true],
-    unsupported: ['אין מצפן · כיוון לפי GPS', false],
-    none: ['אין מצפן · כיוון לפי GPS', false],
+    ok: ['GPS', false],
+    suspect: ['GPS · המצפן מזייף', true],
+    inaccurate: ['GPS · מצפן לא מדויק', true],
+    denied: ['GPS · אין הרשאת מצפן', true],
+    'needs-permission': ['GPS · אין הרשאת מצפן', true],
+    unsupported: ['GPS · אין מצפן', false],
+    none: ['GPS · אין מצפן', false],
   },
   none: {
-    denied: ['אין הרשאת מצפן · התחל ללכת לקבלת כיוון', true],
-    'needs-permission': ['אין הרשאת מצפן · התחל ללכת לקבלת כיוון', true],
-    unsupported: ['אין מצפן · התחל ללכת לקבלת כיוון', true],
+    denied: ['אין הרשאת מצפן · זוז לקבלת כיוון', true],
+    'needs-permission': ['אין הרשאת מצפן · זוז לקבלת כיוון', true],
+    unsupported: ['אין מצפן · זוז לקבלת כיוון', true],
     none: ['מחכה למצפן או לתנועה', true],
   },
 };
 
+/** @returns {[string, boolean]} the heading source in words, and whether it is a warning */
 export function headingLabel(h) {
-  if (h.source === 'gps' && h.stale) return ['כיוון אחרון לפי GPS (עומד)', true];
+  if (h.source === 'none' && h.mode === 'compass') return ['אין קריאת מצפן', true];
+  if (h.source === 'none' && h.mode === 'gps') return ['GPS · זוז לקבלת כיוון', true];
+  if (h.source === 'gps' && h.stale) return ['GPS · כיוון אחרון (עומד)', true];
   const table = HEADING_TEXT[h.source];
   return table[h.compass] || table.none || ['מצפן', false];
 }
+
+const MODES = /** @type {const} */ ([
+  ['auto', 'אוטו'],
+  ['compass', 'מצפן'],
+  ['gps', 'GPS'],
+]);
 
 /**
  * @param {object} o
@@ -62,15 +73,16 @@ export function headingLabel(h) {
  * @param {(active: boolean) => void} o.onActive  the panel shows or hides
  * @param {(me: {lat: number, lon: number, accuracy: number}|null) => void} o.onLocate
  * @param {(coords: Array<[number, number]>) => void} o.onTrack  a recorded track to keep as a route
+ * @param {() => 'auto'|'compass'|'gps'} o.headingMode  the saved heading source
+ * @param {(mode: 'auto'|'compass'|'gps') => void} o.onHeadingMode
  */
 export function createNavigator(o) {
-  const layer = L.layerGroup().addTo(o.leaflet);
   let session = null;
 
   /* ------------------------------- sensors ------------------------------ */
   function startCompass(s) {
     const onEvent = (e) => {
-      if (!session || session !== s) return;
+      if (session !== s) return;
       const absolute = e.type === 'deviceorientationabsolute' || e.absolute || Number.isFinite(e.webkitCompassHeading);
       if (!absolute) return;
       const value = headingFromOrientation(e, screen.orientation?.angle ?? window.orientation ?? 0);
@@ -95,6 +107,7 @@ export function createNavigator(o) {
       }, 2500);
       s.cleanup.push(() => clearTimeout(timer));
     };
+    s.listenCompass = listen;
 
     const DOE = /** @type {any} */ (window).DeviceOrientationEvent;
     if ('ondeviceorientationabsolute' in window) listen('deviceorientationabsolute');
@@ -104,11 +117,11 @@ export function createNavigator(o) {
       requestCompass(s);
     } else if (DOE) listen('deviceorientation');
     else s.heading.setCompassAccess('unsupported');
-    s.listenCompass = listen;
   }
 
   function requestCompass(s) {
     const DOE = /** @type {any} */ (window).DeviceOrientationEvent;
+    if (typeof DOE?.requestPermission !== 'function') return;
     DOE.requestPermission()
       .then((answer) => {
         if (session !== s) return;
@@ -130,14 +143,13 @@ export function createNavigator(o) {
     const id = navigator.geolocation.watchPosition(
       (pos) => {
         if (session !== s) return;
-        const fix = {
+        onFix(s, {
           lat: pos.coords.latitude,
           lon: pos.coords.longitude,
           accuracy: pos.coords.accuracy,
           speed: pos.coords.speed,
           heading: pos.coords.heading,
-        };
-        onFix(s, fix);
+        });
       },
       (err) => {
         if (session !== s) return;
@@ -179,10 +191,9 @@ export function createNavigator(o) {
 
   /* -------------------------------- fixes ------------------------------- */
   function onFix(s, fix) {
-    const t = performance.now();
     s.me = fix;
     s.signal = fix.accuracy > 50 ? `קליטה חלשה (±${Math.round(fix.accuracy)} מ׳)` : '';
-    s.heading.fix(fix, t);
+    s.heading.fix(fix, performance.now());
     o.onLocate({ lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy });
 
     if (s.follower) {
@@ -192,7 +203,10 @@ export function createNavigator(o) {
         o.notify('סטית מהציר');
       }
       if (s.progress.backOnRoute) o.notify('חזרת לציר');
-      if (s.progress.arrived && !s.arrived) arrive(s);
+      if (s.progress.arrived && !s.arrived) {
+        if (s.leg < s.chain.length - 1) nextLeg(s, fix);
+        else arrive(s);
+      }
     } else if (s.target) {
       const d = inverse(fix, s.target).distance;
       if (d < arrivalRadius(fix.accuracy) && !s.arrived) arrive(s);
@@ -204,14 +218,26 @@ export function createNavigator(o) {
         // Storage full: the track is still in memory.
       }
     }
-    if (s.follow) o.centerOn(L.latLng(fix.lat, fix.lon), Math.max(o.leaflet.getZoom(), 16));
+    if (s.follow && !s.zooming) o.centerOn(L.latLng(fix.lat, fix.lon), Math.max(o.leaflet.getZoom(), 16));
     schedule();
+  }
+
+  /** The end of one route of a chain: on to the next, which starts here. */
+  function nextLeg(s, fix) {
+    s.leg++;
+    const { route, coords } = s.chain[s.leg];
+    s.follower = createRouteFollower(coords);
+    s.progress = s.follower.update(fix);
+    s.title = `ניווט בציר ${route.name}`;
+    s.panel.querySelector('.nav-title').textContent = s.title;
+    navigator.vibrate?.([200, 100, 200]);
+    o.notify(`ממשיך לציר "${route.name}"`);
   }
 
   function arrive(s) {
     s.arrived = true;
     navigator.vibrate?.([200, 100, 200, 100, 400]);
-    o.notify(`הגעת ל${s.title}`);
+    o.notify(`הגעת ל${s.goalName}`);
   }
 
   /* ------------------------------- drawing ------------------------------- */
@@ -226,139 +252,129 @@ export function createNavigator(o) {
     return s.target;
   }
 
+  /**
+   * The position, its accuracy, the heading cone and the line to the goal. The same layers are moved
+   * on each fix, and never while a zoom (a pinch) is under way: a layer drawn mid-pinch is placed for
+   * the old zoom and floats off until the next fix.
+   */
   function drawMap(s, heading) {
-    layer.clearLayers();
-    const me = s.me;
-    if (!me) return;
+    if (s.zooming || !s.me) return;
+    const me = L.latLng(s.me.lat, s.me.lon);
     const g = goal(s);
-    if (g && !s.arrived) {
-      L.polyline(
-        [
-          [me.lat, me.lon],
-          [g.lat, g.lon],
-        ],
-        {
-          color: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(),
-          weight: 2,
-          dashArray: '6 6',
-          interactive: false,
-        },
-      ).addTo(layer);
+    const m = s.mapLayers;
+    if (!m.dot) {
+      m.accuracy = L.circle(me, { radius: 1, weight: 1, opacity: 0.4, fillOpacity: 0.06, interactive: false });
+      m.line = L.polyline([], { weight: 2, dashArray: '6 6', interactive: false });
+      m.dot = L.marker(me, {
+        icon: L.divIcon({
+          className: 'nav-me',
+          html: '<div class="nav-cone" hidden></div><div class="me-dot"></div>',
+          iconSize: [64, 64],
+          iconAnchor: [32, 32],
+        }),
+        interactive: false,
+        keyboard: false,
+      });
+      m.group.addLayer(m.accuracy).addLayer(m.line).addLayer(m.dot);
     }
-    L.circle([me.lat, me.lon], {
-      radius: me.accuracy,
-      weight: 1,
-      opacity: 0.4,
-      fillOpacity: 0.06,
-      interactive: false,
-      className: 'nav-accuracy',
-    }).addTo(layer);
-    const cone = heading.heading == null ? '' : `<div class="nav-cone" style="rotate:${heading.heading}deg"></div>`;
-    L.marker([me.lat, me.lon], {
-      icon: L.divIcon({
-        className: 'nav-me',
-        html: `${cone}<div class="me-dot"></div>`,
-        iconSize: [64, 64],
-        iconAnchor: [32, 32],
-      }),
-      interactive: false,
-      keyboard: false,
-    }).addTo(layer);
+    const ink = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();
+    m.accuracy.setLatLng(me).setRadius(s.me.accuracy).setStyle({ color: ink });
+    m.line.setLatLngs(g && !s.arrived ? [me, [g.lat, g.lon]] : []).setStyle({ color: ink });
+    m.dot.setLatLng(me);
+    const cone = m.dot.getElement()?.querySelector('.nav-cone');
+    if (cone) {
+      cone.hidden = heading.heading == null;
+      if (heading.heading != null) cone.style.rotate = `${heading.heading}deg`;
+    }
   }
 
   function render() {
     const s = session;
     if (!s) return;
-    const now = performance.now();
-    const heading = s.heading.current(now);
+    const heading = s.heading.current(performance.now());
     drawMap(s, heading);
 
     const g = goal(s);
     const me = s.me;
     const leg = me && g ? inverse(me, g) : null;
-    const remaining = s.progress ? s.progress.remaining : leg?.distance;
+    const remaining = s.progress ? s.progress.remaining + s.chainLeft[s.leg] : leg?.distance;
+    const q = (sel) => s.panel.querySelector(sel);
 
     // The arrow: relative to the heading when there is one, else north-up (the dial shows north).
-    const dial = s.panel.querySelector('.nav-dial');
-    const north = heading.heading == null ? 0 : -heading.heading;
-    dial.style.setProperty('--north', `${north}deg`);
-    const arrow = s.panel.querySelector('.nav-arrow');
+    const dial = q('.nav-dial');
+    dial.style.setProperty('--north', `${heading.heading == null ? 0 : -heading.heading}deg`);
+    dial.classList.toggle('north-up', heading.heading == null);
+    const arrow = q('.nav-arrow');
     arrow.hidden = !leg || s.arrived;
     if (leg)
       arrow.style.setProperty(
         '--turn',
         `${heading.heading == null ? leg.bearing : relativeBearing(leg.bearing, heading.heading)}deg`,
       );
-    dial.classList.toggle('north-up', heading.heading == null);
 
-    const big = s.panel.querySelector('.nav-distance');
-    const sub = s.panel.querySelector('.nav-sub');
+    const big = q('.nav-distance');
+    const sub = q('.nav-sub');
     if (!me) {
       big.textContent = '…';
       sub.textContent = 'מחכה למיקום';
     } else if (s.arrived) {
       big.textContent = 'הגעת';
-      sub.textContent = s.title;
+      sub.textContent = s.goalName;
     } else if (leg) {
       big.textContent = formatDistance(remaining);
-      const parts = [`כיוון ${o.angleText(leg.bearing)}`];
+      const parts = [o.angleText(leg.bearing)];
       const time = eta(remaining, heading.speed);
       if (time != null) parts.push(formatDuration(time));
       if (heading.moving) parts.push(formatSpeed(heading.speed));
       sub.textContent = parts.join(' · ');
     } else {
       big.textContent = heading.moving ? formatSpeed(heading.speed) : 'עומד';
-      sub.textContent = heading.heading == null ? '' : `כיוון ${o.angleText(normalize(heading.heading))}`;
+      sub.textContent = heading.heading == null ? '' : o.angleText(normalize(heading.heading));
     }
 
-    const route = s.panel.querySelector('.nav-route');
+    const route = q('.nav-route');
     if (s.progress && me && !s.arrived) {
-      const total = s.coords.length - 1;
+      const parts = [];
+      if (s.chain.length > 1) parts.push(`ציר ${s.leg + 1} מתוך ${s.chain.length}`);
+      parts.push(
+        `לנקודה ${s.progress.target} מתוך ${s.chain[s.leg].coords.length - 1}: ${formatDistance(leg.distance)}`,
+      );
       route.hidden = false;
-      route.textContent = `לנקודה ${s.progress.target} מתוך ${total}: ${formatDistance(leg.distance)}`;
+      route.textContent = parts.join(' · ');
     } else route.hidden = true;
 
-    const off = s.panel.querySelector('.nav-off');
+    const off = q('.nav-off');
+    off.hidden = !s.progress?.offRoute;
     if (s.progress?.offRoute) {
-      off.hidden = false;
       const side = s.progress.crossTrack > 0 ? 'ימינה' : 'שמאלה';
       off.textContent = `מחוץ לציר: ${formatDistance(Math.abs(s.progress.crossTrack))} ${side} ממנו`;
-    } else off.hidden = true;
+    }
 
     const [text, warn] = headingLabel(heading);
-    const chip = s.panel.querySelector('.nav-heading');
-    chip.querySelector('span').textContent = text;
-    chip.classList.toggle('warn', warn);
-    s.panel.querySelector('.nav-signal').textContent = s.signal || '';
-    s.panel.querySelector('.nav-signal').hidden = !s.signal;
-    s.panel.querySelector('[data-nav="compass"]').hidden = heading.compass !== 'needs-permission';
+    const status = q('.nav-heading');
+    status.textContent = s.signal ? `${text} · ${s.signal}` : text;
+    status.classList.toggle('warn', warn || !!s.signal);
+    for (const b of s.panel.querySelectorAll('[data-mode]'))
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === heading.mode));
+    q('[data-nav="compass"]').hidden = heading.compass !== 'needs-permission';
 
-    const rec = s.panel.querySelector('[data-nav="record"]');
+    const rec = q('[data-nav="record"]');
     rec.setAttribute('aria-pressed', String(!!s.recorder));
-    rec.querySelector('span').textContent = s.recorder ? `מקליט · ${formatDistance(s.recorder.length)}` : 'הקלט מסלול';
-    s.panel.querySelector('[data-nav="follow"]').setAttribute('aria-pressed', String(s.follow));
+    rec.querySelector('span').textContent = s.recorder ? formatDistance(s.recorder.length) : '';
+    rec.title = s.recorder ? 'עצור הקלטה (נשמר כציר)' : 'הקלט מסלול';
+    rec.setAttribute('aria-label', rec.title);
+    q('[data-nav="follow"]').setAttribute('aria-pressed', String(s.follow));
   }
 
-  function buildPanel(title) {
-    const btn = (key, label, iconName, extra = {}) =>
+  function buildPanel(s) {
+    const tool = (key, label, iconName, extra = {}) =>
       h(
-        `button.btn.nav-btn`,
-        { type: 'button', 'data-nav': key, ...extra },
+        'button.btn.btn-quiet.nav-tool',
+        { type: 'button', 'data-nav': key, 'aria-label': label, title: label, ...extra },
         icon(iconName, 'icon-sm'),
-        h('span', { text: label }),
+        h('span'),
       );
-    const panel = o.panel;
-    panel.replaceChildren(
-      h(
-        'div.nav-head',
-        null,
-        h('div.nav-title', { text: title }),
-        h(
-          'button.btn.btn-quiet.btn-icon',
-          { type: 'button', 'data-nav': 'stop', 'aria-label': 'עצור ניווט', title: 'עצור ניווט' },
-          icon('x'),
-        ),
-      ),
+    s.panel.replaceChildren(
       h(
         'div.nav-main',
         null,
@@ -368,30 +384,47 @@ export function createNavigator(o) {
           h('span.nav-north', { text: 'צ' }),
           h('div.nav-arrow', null, icon('arrow-up')),
         ),
-        h('div.nav-figures', null, h('div.nav-distance', { role: 'status', text: '…' }), h('div.nav-sub')),
+        h(
+          'div.nav-figures',
+          null,
+          h('div.nav-title', { text: s.title }),
+          h('div.nav-line', null, h('span.nav-distance', { role: 'status', text: '…' }), h('span.nav-sub')),
+        ),
+        h(
+          'button.btn.btn-quiet.btn-icon',
+          { type: 'button', 'data-nav': 'stop', 'aria-label': 'עצור ניווט', title: 'עצור ניווט' },
+          icon('x'),
+        ),
       ),
       h('div.nav-route', { hidden: true }),
       h('div.nav-off', { hidden: true, role: 'alert' }),
       h(
-        'div.nav-status',
+        'div.nav-bar',
         null,
-        h('div.nav-heading', null, icon('compass', 'icon-sm'), h('span')),
-        h('div.nav-signal', { hidden: true }),
-      ),
-      h(
-        'div.nav-buttons',
-        null,
-        btn('record', 'הקלט מסלול', 'circle-dot', { 'aria-pressed': 'false' }),
-        btn('follow', 'עקוב', 'locate-fixed', { 'aria-pressed': 'true' }),
-        btn('compass', 'אפשר מצפן', 'compass', { hidden: true }),
+        h(
+          'div.nav-modes',
+          { role: 'group', 'aria-label': 'מקור הכיוון' },
+          ...MODES.map(([mode, text]) =>
+            h('button', { type: 'button', 'data-mode': mode, 'aria-pressed': 'false', text }),
+          ),
+        ),
+        h('div.nav-heading'),
+        tool('compass', 'אפשר מצפן', 'compass', { hidden: true }),
+        tool('record', 'הקלט מסלול', 'circle-dot', { 'aria-pressed': 'false' }),
+        tool('follow', 'עקוב אחרי המיקום', 'locate-fixed', { 'aria-pressed': 'true' }),
       ),
     );
-    panel.onclick = (e) => {
-      const b = /** @type {HTMLElement} */ (e.target).closest('[data-nav]');
-      const s = session;
-      if (!b || !s) return;
-      const key = b.getAttribute('data-nav');
-      if (key === 'stop') stop();
+    s.panel.onclick = (e) => {
+      const target = /** @type {HTMLElement} */ (e.target);
+      if (session !== s) return;
+      const mode = target.closest('[data-mode]')?.getAttribute('data-mode');
+      if (mode) {
+        s.heading.setMode(/** @type {any} */ (mode));
+        o.onHeadingMode(/** @type {any} */ (mode));
+        if (mode !== 'gps') requestCompass(s);
+      }
+      const key = target.closest('[data-nav]')?.getAttribute('data-nav');
+      if (key === 'stop') return stop();
       if (key === 'record') toggleRecording(s);
       if (key === 'follow') {
         s.follow = !s.follow;
@@ -422,48 +455,62 @@ export function createNavigator(o) {
 
   /* -------------------------------- public ------------------------------ */
   /**
-   * @param {{ title: string, target?: {lat: number, lon: number}|null, route?: any, me?: any, record?: boolean }} what
+   * @param {{ title: string, goalName?: string, target?: {lat: number, lon: number}|null,
+   *   chain?: Array<{ route: any, coords: Array<[number, number]> }>, record?: boolean }} what
    */
   function start(what) {
     if (session) stop();
+    const chain = what.chain || [];
     const s = {
       title: what.title,
+      goalName: what.goalName || what.title,
       target: what.target || null,
-      coords: null,
-      follower: null,
+      chain,
+      leg: 0,
+      // Length of the routes after each one, for the distance left to the end of the chain.
+      chainLeft: chain.map((_, i) => chain.slice(i + 1).reduce((sum, c) => sum + routeLength(c.coords), 0)),
+      follower: chain.length ? createRouteFollower(chain[0].coords) : null,
       progress: null,
       heading: createHeadingTracker(),
       me: null,
       arrived: false,
       follow: true,
+      zooming: false,
       recorder: null,
       signal: '',
       lock: null,
       gotCompass: false,
       cleanup: [],
       panel: o.panel,
+      mapLayers: { group: L.layerGroup().addTo(o.leaflet) },
       listenCompass: () => {},
     };
-    if (what.route) {
-      s.coords = orientRoute(what.route, what.me || null);
-      s.follower = createRouteFollower(s.coords);
-    }
+    s.heading.setMode(o.headingMode());
     session = s;
-    buildPanel(what.title);
+    buildPanel(s);
     startCompass(s);
     if (!startLocation(s)) {
       session = null;
       return;
     }
     keepAwake(s);
+    const map = o.leaflet;
     const onDrag = () => {
       if (session === s && s.follow) {
         s.follow = false;
         render();
       }
     };
-    o.leaflet.on('dragstart', onDrag);
-    s.cleanup.push(() => o.leaflet.off('dragstart', onDrag));
+    const onZoomStart = () => (s.zooming = true);
+    const onZoomEnd = () => {
+      s.zooming = false;
+      if (session === s) render();
+    };
+    map.on('dragstart', onDrag).on('zoomstart', onZoomStart).on('zoomend', onZoomEnd);
+    s.cleanup.push(() => {
+      map.off('dragstart', onDrag).off('zoomstart', onZoomStart).off('zoomend', onZoomEnd);
+      map.removeLayer(s.mapLayers.group);
+    });
     if (what.record) toggleRecording(s);
     o.panel.hidden = false;
     o.onActive(true);
@@ -476,7 +523,6 @@ export function createNavigator(o) {
     if (s.recorder) finishRecording(s);
     session = null;
     for (const fn of s.cleanup) fn();
-    layer.clearLayers();
     o.panel.hidden = true;
     o.panel.replaceChildren();
     o.onActive(false);
@@ -486,11 +532,19 @@ export function createNavigator(o) {
   return {
     /** @param {{ name: string, lat: number, lon: number }} p */
     toPoint(p, me) {
-      start({ title: `ניווט אל ${p.name}`, target: { lat: p.lat, lon: p.lon }, me });
+      start({ title: `ניווט אל ${p.name}`, goalName: p.name, target: { lat: p.lat, lon: p.lon }, me });
     },
-    /** @param {{ name: string, coords: Array<[number, number]>, directed?: boolean }} route */
-    alongRoute(route, me) {
-      start({ title: `ניווט בציר ${route.name}`, route, me });
+    /**
+     * Along a route, and on along the routes that continue it (see chainRoutes).
+     * @param {{ id: string, name: string, coords: Array<[number, number]>, directed?: boolean }} route
+     * @param {any} me
+     * @param {Array<any>} [routes]  all the routes, for the continuations
+     */
+    alongRoute(route, me, routes = [route]) {
+      const chain = chainRoutes(route, routes, me || null);
+      const last = chain[chain.length - 1].route;
+      start({ title: `ניווט בציר ${route.name}`, goalName: `סוף ${last.name}`, chain, me });
+      if (chain.length > 1) o.notify(`${chain.length} צירים ברצף: ${chain.map((c) => c.route.name).join(' ← ')}`);
     },
     /** Following and recording, with no target. */
     record() {
