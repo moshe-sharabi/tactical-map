@@ -826,3 +826,19 @@ button { cursor: pointer; }
 @media (max-width: 959.98px) {
   .app[data-tab='map'] .panel { padding-bottom: 0; }
 }
+
+.icon.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon.spin {
+    animation: none;
+  }
+}

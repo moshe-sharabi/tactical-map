@@ -97,14 +97,14 @@ const QUALITY_NAMES = ['רגילה', 'גבוהה', 'גבוהה מאוד', 'מק�
  * Up to four quality choices for an area: zoom levels whose image fits the canvas limits,
  * ending at the source's deepest real zoom (zooming further only enlarges pixels).
  * @param {Bounds} bounds
- * @param {{ maxNativeZoom: number }} source
+ * @param {{ maxNativeZoom: number, minNativeZoom?: number }} source
  * @param {number} viewZoom  zoom of the map on screen
  * @param {number} [footer=0] extra image height for the caption
  */
 export function qualityOptions(bounds, source, viewZoom, footer = 0) {
   const lat = (bounds.north + bounds.south) / 2;
   const fits = [];
-  for (let z = Math.max(1, Math.round(viewZoom) - 1); z <= source.maxNativeZoom; z++) {
+  for (let z = Math.max(1, source.minNativeZoom ?? 1, Math.round(viewZoom) - 1); z <= source.maxNativeZoom; z++) {
     const plan = planSnapshot(bounds, z);
     if (!fitsLimits(plan.width, plan.height + footer)) break;
     fits.push({

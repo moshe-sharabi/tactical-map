@@ -14,6 +14,7 @@ import { EXPORTERS, exportName, importFile } from './core/io.js';
 import { parseText } from './core/parse.js';
 import { buildPoints, emptyEdits, newExtraKey, pruneEdits } from './core/points.js';
 import { decodeShareHash, encodeShareHash } from './core/share.js';
+import { resolveShortLink } from './core/worker.js';
 import { formatDistance, inverse, toMils } from './geo/measure.js';
 import { $, coord, h, icon } from './ui/dom.js';
 import { copyText, download, toast } from './ui/feedback.js';
@@ -112,11 +113,32 @@ function setText(text, { fromUser = true } = {}) {
   state.parsed = parseText(text);
   state.edits = pruneEdits(state.edits, state.parsed.detections);
   recompute();
+  resolveShortLinks();
   render({ fit: true });
   persist();
   if (fromUser) {
     clearTimeout(historyTimer);
     historyTimer = setTimeout(() => addToHistory(state.text, state.parsed.detections.length), 1500);
+  }
+}
+
+/** Short links being opened by the Worker ('pending') or that it couldn't open ('failed'). */
+const shortLinks = new Map();
+
+function resolveShortLinks() {
+  for (const { raw } of state.parsed.unresolved) {
+    if (shortLinks.has(raw)) continue;
+    shortLinks.set(raw, 'pending');
+    resolveShortLink(raw).then((full) => {
+      if (!full) {
+        shortLinks.set(raw, 'failed');
+        render();
+        return;
+      }
+      shortLinks.delete(raw);
+      // The full link replaces the short one, so the message, history and share link all carry it.
+      if (state.text.includes(raw)) setText(state.text.split(raw).join(full), { fromUser: false });
+    });
   }
 }
 
@@ -152,7 +174,12 @@ function renderStatus() {
     status.append(h('strong', { text: n === 1 ? 'נקודה אחת' : `${n} נקודות` }));
     if (polygons.size) status.append(` · בראשית ${[...polygons].join(', ')}`);
   } else if (state.text.trim()) {
-    status.textContent = state.parsed.unresolved.length ? 'קישור מקוצר' : 'לא זוהו נ.צ.';
+    const opening = state.parsed.unresolved.some((u) => shortLinks.get(u.raw) === 'pending');
+    status.textContent = opening
+      ? 'פותח קישור מקוצר…'
+      : state.parsed.unresolved.length
+        ? 'קישור מקוצר'
+        : 'לא זוהו נ.צ.';
   }
   $('clearBtn').hidden = !state.text && !state.edits.extra.length;
   $('pointsCount').textContent = n ? String(n) : '';
@@ -204,6 +231,14 @@ function renderMap(fit) {
 
 function unresolvedNotice() {
   if (!state.parsed.unresolved.length) return null;
+  const failed = state.parsed.unresolved.filter((u) => shortLinks.get(u.raw) !== 'pending');
+  if (!failed.length)
+    return h(
+      'div.notice',
+      { role: 'status' },
+      icon('loader-circle', 'spin'),
+      h('p', { text: 'פותח את הקישור המקוצר…' }),
+    );
   return h(
     'div.notice',
     { role: 'note' },
@@ -212,9 +247,9 @@ function unresolvedNotice() {
       'div',
       null,
       h('p', {
-        text: 'קישור מקוצר לא מכיל את המיקום, ואפשר לקרוא אותו רק בדפדפן. פתח אותו, העתק את הכתובת המלאה מהדפדפן והדבק אותה כאן.',
+        text: 'לא הצלחתי לפתוח את הקישור המקוצר (אין חיבור, או שהקישור לא מוביל למיקום). פתח אותו, העתק את הכתובת המלאה מהדפדפן והדבק אותה כאן.',
       }),
-      ...state.parsed.unresolved.map((u) =>
+      ...failed.map((u) =>
         h(
           'a.btn-text',
           { href: u.raw, target: '_blank', rel: 'noopener noreferrer' },

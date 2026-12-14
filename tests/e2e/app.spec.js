@@ -190,8 +190,28 @@ test('renders names as text, never as HTML', async ({ page }) => {
 
 test('explains short links that cannot be resolved', async ({ page }) => {
   await enter(page, 'https://maps.app.goo.gl/AbCdEf123');
-  await expect(page.locator('#pointsView')).toContainText('קישור מקוצר');
-  await expect(points(page)).toHaveCount(0);
+  await expect(page.locator('#pointsView')).toContainText('לא הצלחתי לפתוח את הקישור המקוצר');
+});
+
+test('opens a short link through the Worker', async ({ page }) => {
+  let release;
+  const replied = new Promise((resolve) => (release = resolve));
+  await page.route('https://tactical-map.tactical-map.workers.dev/resolve?**', async (route) => {
+    await replied;
+    await route.fulfill({
+      contentType: 'application/json',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: JSON.stringify({
+        url: 'https://www.google.com/maps/place/Western+Wall/@31.7767,35.2345,17z/data=!3d31.7767!4d35.2345',
+      }),
+    });
+  });
+  await enter(page, 'מפגש https://maps.app.goo.gl/AbCdEf123');
+  await expect(page.locator('#pointsView')).toContainText('פותח את הקישור המקוצר');
+  release();
+  await expect(points(page)).toHaveCount(1);
+  await expect(points(page).locator('.point-meta')).toContainText('Google');
+  await expect(page.locator('#input')).toHaveValue(/google\.com\/maps\/place\/Western/);
 });
 
 test('cycles themes and remembers the choice', async ({ page }) => {
@@ -235,7 +255,7 @@ const TILE = Buffer.from(
   'base64',
 );
 const TILE_HOSTS =
-  /google\.com\/vt|virtualearth\.net|arcgisonline\.com|govmap\.gov\.il|opentopomap\.org|openstreetmap\.org|waymarkedtrails\.org/;
+  /google\.com\/vt|virtualearth\.net|arcgisonline\.com|govmap\.gov\.il|opentopomap\.org|openstreetmap\.org|waymarkedtrails\.org|workers\.dev\/govmap/;
 
 async function serveTiles(page) {
   await page.route(TILE_HOSTS, (route) =>
@@ -259,10 +279,10 @@ test('layers menu: main maps first, the rest behind "more maps"', async ({ page 
   const more = panel.locator('details.layers-more');
   await expect(more).not.toHaveAttribute('open', '');
   const visibleBases = panel.locator('input[name="base"]:visible');
-  await expect(visibleBases).toHaveCount(6);
+  await expect(visibleBases).toHaveCount(7);
 
   await more.locator('summary').click();
-  await expect(panel.locator('input[name="base"]:visible')).toHaveCount(12);
+  await expect(panel.locator('input[name="base"]:visible')).toHaveCount(24);
   await panel.getByText('תבליט · Google').click();
 
   await page.reload();
@@ -277,7 +297,8 @@ test('zoom stops two levels past the map’s real tiles, with a digital zoom not
   await serveTiles(page);
   await openMap(page);
   await page.locator('[data-map="layers"]').click();
-  await page.locator('#layersPanel').getByText('מפת רחובות · Govmap').click();
+  await page.locator('#layersPanel details.layers-more summary').click();
+  await page.locator('#layersPanel').getByText('מפת רחובות (גרסה ישירה) · Govmap').click();
   await page.keyboard.press('Escape');
   const zoomIn = page.locator('[data-map="zoomIn"]');
   for (let i = 0; i < 12 && !(await zoomIn.isDisabled()); i++) {
@@ -287,6 +308,19 @@ test('zoom stops two levels past the map’s real tiles, with a digital zoom not
   await expect(zoomIn).toBeDisabled();
   await expect(page.locator('.map-badge')).toBeVisible();
   await expect(page.locator('.map-badge')).toHaveText('הגדלה דיגיטלית');
+});
+
+test('the 1:25,000 map asks to zoom in, and shows a stand-in map until then', async ({ page }) => {
+  const requested = [];
+  page.on('request', (r) => requested.push(r.url()));
+  await serveTiles(page);
+  await openMap(page);
+  await page.locator('[data-map="layers"]').click();
+  await page.locator('#layersPanel').getByText('טופוגרפית 1:25,000 · Govmap').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.map-badge')).toHaveText('טופוגרפית 1:25,000: התקרב כדי לראות');
+  await expect.poll(() => requested.some((u) => u.includes('opentopomap.org'))).toBe(true);
+  expect(requested.some((u) => u.includes('Topo25k'))).toBe(false);
 });
 
 test('map image: frame the points, pick quality, download a JPEG', async ({ page }) => {

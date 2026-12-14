@@ -1,5 +1,5 @@
 /** The "map image" sheet: pick quality and what to draw, then render and download or share. */
-import { LTR, estimateBytes, formatSizeRange, sourceLabel } from '../core/layers.js';
+import { LTR, estimateBytes, formatSizeRange, sourceAtZoom, sourceLabel } from '../core/layers.js';
 import { defaultQuality, planSnapshot, qualityOptions } from '../core/snapshot.js';
 import { formatDistance, inverse } from '../geo/measure.js';
 import { h, icon } from './dom.js';
@@ -98,6 +98,9 @@ export function openSnapshotSheet(ctx) {
     controller?.abort();
     controller = new AbortController();
     const plan = planSnapshot(bounds, quality.zoom);
+    // A very large area may need a zoom shallower than the map's tiles: its stand-in map is drawn.
+    const source = sourceAtZoom(map.source, quality.zoom);
+    const overlays = map.overlays.filter((o) => quality.zoom >= (o.minZoom ?? 0));
     const now = new Date();
     setBusy(true);
     bar.hidden = false;
@@ -105,8 +108,8 @@ export function openSnapshotSheet(ctx) {
     progress.textContent = 'טוען אריחי מפה…';
     try {
       const { canvas, failed } = await renderSnapshot({
-        source: map.source,
-        overlays: map.overlays,
+        source,
+        overlays,
         plan,
         bounds,
         points: state.points ? ctx.points : [],
@@ -115,7 +118,7 @@ export function openSnapshotSheet(ctx) {
         grid: state.grid === 'none' ? null : state.grid,
         describe: ctx.describe,
         caption: {
-          title: `${map.source.name} · ${LTR(map.source.provider)}${inArea.length ? ` · ${inArea.length === 1 ? 'נקודה אחת' : `${inArea.length} נקודות`}` : ''}`,
+          title: `${source.name} · ${LTR(source.provider)}${inArea.length ? ` · ${inArea.length === 1 ? 'נקודה אחת' : `${inArea.length} נקודות`}` : ''}`,
           corners: `צפון-מערב ${ctx.describe({ lat: bounds.north, lon: bounds.west })}   ·   דרום-מזרח ${ctx.describe({ lat: bounds.south, lon: bounds.east })}`,
           date: `${pad2(now.getDate())}.${pad2(now.getMonth() + 1)}.${now.getFullYear()} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
         },
@@ -126,7 +129,7 @@ export function openSnapshotSheet(ctx) {
         },
       });
       progress.textContent = 'שומר תמונה…';
-      const type = map.source.imagery ? 'image/jpeg' : 'image/png';
+      const type = source.imagery ? 'image/jpeg' : 'image/png';
       const blob = await canvasToBlob(canvas, type, 0.9);
       canvas.width = 0; // free the memory now, not at the next GC
       const file = `${ctx.fileName}.${type === 'image/jpeg' ? 'jpg' : 'png'}`;

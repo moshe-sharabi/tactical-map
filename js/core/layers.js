@@ -3,9 +3,27 @@
  *
  * Only sources that load from a page on another origin are listed: each was checked to answer a
  * request from github.io with the tile and `Access-Control-Allow-Origin` (needed to draw it into an
- * image). Govmap's newer basemaps (basemaps.govmap.gov.il: recent aerials, 1:25,000 topo, historic
- * maps) answer with an empty tile unless the Referer is govmap.gov.il, which a web page cannot set.
+ * image). Govmap's basemaps (basemaps.govmap.gov.il: aerials by year, 1:25,000 topo, historic maps)
+ * answer with an empty tile unless the Referer is govmap.gov.il, which a web page cannot set, so they
+ * load through the site's Worker (worker/), which adds it.
  */
+import { WORKER_URL } from './worker.js';
+
+const GOVMAP_ATTRIBUTION = '© המרכז למיפוי ישראל · GovMap';
+
+/** A GovMap basemap layer, served through the Worker. Zoom ranges were measured across Israel. */
+function govmap(id, name, path, ext, fields) {
+  return {
+    id,
+    name,
+    provider: 'Govmap',
+    scheme: 'xyz',
+    url: `${WORKER_URL}/govmap/${path}/{z}/{x}/{y}.${ext}`,
+    attribution: GOVMAP_ATTRIBUTION,
+    imagery: ext === 'jpg',
+    ...fields,
+  };
+}
 
 /**
  * @typedef {object} MapSource
@@ -19,6 +37,8 @@
  * @property {number} maxNativeZoom deepest zoom with real tiles across Israel (checked per source: deeper
  *   requests return a placeholder or an error); the map enlarges these tiles beyond it
  * @property {number} [minZoom]
+ * @property {number} [minNativeZoom] shallowest zoom with tiles; zoomed further out the map shows `fallback`
+ * @property {string} [fallback]    id of the base source shown when zoomed out past minNativeZoom
  * @property {string} attribution
  * @property {boolean} [imagery]    photo tiles: exported as JPEG
  * @property {string} [note]        short hint shown in the menu
@@ -79,29 +99,37 @@ export const BASE_SOURCES = [
     imagery: true,
     note: 'צילום ממועד אחר, טוב להשוואה',
   },
-  {
-    id: 'govmap',
-    name: 'מפת רחובות',
-    provider: 'Govmap',
+  govmap('govmap-ortho', 'תצלום אוויר', 'tms/orto2025me_update', 'jpg', {
     group: 'main',
-    scheme: 'xyz',
-    url: 'https://cdnil.govmap.gov.il/xyz/heb/{z}/{x}/{y}.png',
-    maxNativeZoom: 15,
+    maxNativeZoom: 20,
+    note: 'עדכני (2025), חד במיוחד',
+  }),
+  govmap('govmap', 'מפת רחובות', 'backgroundMaps/streets_and_buildings_6_2026', 'png', {
+    group: 'main',
+    maxNativeZoom: 19,
     bytesPerPixel: [0.15, 1.1],
-    attribution: '© המרכז למיפוי ישראל',
-  },
+    note: 'מבנים ומספרי בתים',
+  }),
+  govmap('govmap-topo', 'טופוגרפית 1:25,000', 'cachetiles/Topo25k', 'png', {
+    group: 'main',
+    maxNativeZoom: 18,
+    minNativeZoom: 14,
+    fallback: 'topo',
+    bytesPerPixel: [0.8, 1.7],
+    note: 'מפת סימון שבילים רשמית',
+  }),
   {
     id: 'topo',
     name: 'טופוגרפית',
     provider: 'OpenTopoMap',
-    group: 'main',
+    group: 'more',
     scheme: 'xyz',
     url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
     subdomains: 'abc',
     maxNativeZoom: 17,
     bytesPerPixel: [0.8, 1.7],
     attribution: '© OpenStreetMap, SRTM · © OpenTopoMap (CC-BY-SA)',
-    note: 'קווי גובה',
+    note: 'קווי גובה, כל העולם',
   },
   {
     id: 'google-map',
@@ -171,6 +199,46 @@ export const BASE_SOURCES = [
     attribution: '© OpenStreetMap',
     note: 'שבילים ודרכי עפר',
   },
+  govmap('govmap-2026', 'תצלום אוויר 2026', 'tms/orto2026me', 'jpg', {
+    group: 'more',
+    maxNativeZoom: 20,
+    note: 'החדש ביותר, עדיין לא בכל הארץ',
+  }),
+  govmap('govmap-cir', 'תצלום אינפרא-אדום 2025', 'tms/orto2025me_cir', 'jpg', {
+    group: 'more',
+    maxNativeZoom: 20,
+    note: 'צמחייה באדום',
+  }),
+  govmap('govmap-2023', 'תצלום אוויר 2023', 'tms/orto2023me', 'jpg', { group: 'more', maxNativeZoom: 20 }),
+  govmap('govmap-2019', 'תצלום אוויר 2019', 'tms/orto2019me', 'jpg', { group: 'more', maxNativeZoom: 19 }),
+  govmap('govmap-2013', 'תצלום אוויר 2013', 'tms/orto2013me', 'jpg', { group: 'more', maxNativeZoom: 19 }),
+  govmap('govmap-2008', 'תצלום אוויר 2008', 'tms/orto2008me', 'jpg', { group: 'more', maxNativeZoom: 18 }),
+  govmap('govmap-2003', 'תצלום אוויר 2003', 'tms/orto2003me', 'jpg', { group: 'more', maxNativeZoom: 17 }),
+  govmap('govmap-en', 'מפת רחובות באנגלית', 'backgroundMaps/streets_and_buildings_ENG_12_2025', 'png', {
+    group: 'more',
+    maxNativeZoom: 19,
+    bytesPerPixel: [0.15, 1.1],
+  }),
+  govmap('govmap-1935', 'מפה היסטורית 1935', 'cachetiles/historical/Israel_1935', 'png', {
+    group: 'more',
+    maxNativeZoom: 15,
+    minNativeZoom: 11,
+    fallback: 'govmap-lite',
+    bytesPerPixel: [0.8, 1.7],
+    note: 'מפת המנדט, חלק מהארץ',
+  }),
+  {
+    id: 'govmap-lite',
+    name: 'מפת רחובות (גרסה ישירה)',
+    provider: 'Govmap',
+    group: 'more',
+    scheme: 'xyz',
+    url: 'https://cdnil.govmap.gov.il/xyz/heb/{z}/{x}/{y}.png',
+    maxNativeZoom: 15,
+    bytesPerPixel: [0.15, 1.1],
+    attribution: GOVMAP_ATTRIBUTION,
+    note: 'עד זום 15, בלי שרת הביניים',
+  },
 ];
 
 /** Transparent layers drawn over the base map. */
@@ -186,6 +254,12 @@ export const OVERLAY_SOURCES = [
     minZoom: 5,
     attribution: '© waymarkedtrails.org, OpenStreetMap (CC-BY-SA)',
   },
+  govmap('govmap-labels', 'שמות וכבישים של GovMap', 'backgroundMaps/labels_and_line_6_2026', 'png', {
+    group: 'more',
+    maxNativeZoom: 19,
+    minZoom: 7,
+    imagery: false,
+  }),
   {
     id: 'mtb',
     name: 'שבילי אופניים',
@@ -204,6 +278,18 @@ export const DEFAULT_BASE = 'google';
 /** Levels of digital zoom (enlarged tiles) allowed past a source's deepest real tiles. */
 export const DIGITAL_ZOOM = 2;
 export const MAX_MAP_ZOOM = 21;
+
+/**
+ * The source that has tiles at zoom z: the source itself, or its fallback when z is shallower than
+ * its tiles go (the 1:25,000 topo starts at zoom 14).
+ * @param {MapSource} source
+ * @param {number} z
+ * @returns {MapSource}
+ */
+export function sourceAtZoom(source, z) {
+  if (!source.minNativeZoom || z >= source.minNativeZoom || !source.fallback) return source;
+  return getBase(source.fallback);
+}
 
 /** Deepest zoom the map allows on a source: its real tiles plus a little digital zoom. */
 export function maxZoomFor(source) {

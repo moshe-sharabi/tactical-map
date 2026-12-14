@@ -125,3 +125,9 @@ test('grid labels: short field form for UTM northings, km for coarse grids', () 
   const e = coarse.lines.find((l) => l.axis === 'e');
   assert.equal(e.label, String(e.value / 1000));
 });
+
+test('quality options never go shallower than the tiles of the map', () => {
+  const bounds = { north: 31.8, south: 31.75, west: 35.18, east: 35.24 };
+  const zooms = qualityOptions(bounds, { maxNativeZoom: 18, minNativeZoom: 14 }, 11).map((o) => o.zoom);
+  assert.ok(zooms.length && zooms.every((z) => z >= 14 && z <= 18), String(zooms));
+});

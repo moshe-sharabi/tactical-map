@@ -21,6 +21,7 @@ const APP_SHELL = [
   'js/core/parse.js',
   'js/core/points.js',
   'js/core/share.js',
+  'js/core/worker.js',
   'js/geo/angles.js',
   'js/geo/itm.js',
   'js/geo/measure.js',

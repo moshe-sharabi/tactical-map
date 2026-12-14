@@ -15,6 +15,9 @@ import {
   sourceLabel,
   tileUrl,
 } from '../core/layers.js';
+
+/** Zoom levels a source with a shallowest tile zoom may be shown below it (its tiles shrunk). */
+const SHRINK_ZOOM = 1;
 import { h, icon } from './dom.js';
 
 const ISRAEL_CENTER = [31.5, 34.9];
@@ -47,7 +50,8 @@ function sourceLayer(source, extra = {}) {
   return new Layer('', {
     maxZoom: maxZoomFor(source),
     maxNativeZoom: source.maxNativeZoom,
-    minZoom: source.minZoom ?? 0,
+    minNativeZoom: source.minNativeZoom,
+    minZoom: source.minNativeZoom ? source.minNativeZoom - SHRINK_ZOOM : (source.minZoom ?? 0),
     attribution: source.attribution,
     ...extra,
   });
@@ -77,7 +81,13 @@ export function createMap(options) {
   const readout = area.querySelector('.map-readout');
   const layersPanel = area.querySelector('.layers-panel');
 
-  const map = L.map(mapEl, { zoomControl: false, attributionControl: true, tap: true }).setView(ISRAEL_CENTER, 8);
+  const map = L.map(mapEl, {
+    zoomControl: false,
+    attributionControl: true,
+    tap: true,
+    // Fixed, or Leaflet takes the deepest minZoom of the layers (the 1:25,000 map would force zoom 13).
+    minZoom: 3,
+  }).setView(ISRAEL_CENTER, 8);
   map.attributionControl.setPrefix(false);
 
   // Zoom limits: the + button turns off at the deepest zoom, and a badge says when tiles are enlarged.
@@ -87,19 +97,31 @@ export function createMap(options) {
   function updateZoomState() {
     const z = map.getZoom();
     zoomInBtn.disabled = z >= map.getMaxZoom();
-    digitalBadge.hidden = z <= baseSource.maxNativeZoom;
+    const shallow = baseSource.minNativeZoom && z < baseSource.minNativeZoom - SHRINK_ZOOM;
+    digitalBadge.textContent = shallow ? `${baseSource.name}: התקרב כדי לראות` : 'הגדלה דיגיטלית';
+    digitalBadge.hidden = !shallow && z <= baseSource.maxNativeZoom;
   }
   map.on('zoomend zoomlevelschange', updateZoomState);
 
   let baseLayer = null;
+  let fallbackLayer = null;
   let baseSource = getBase(settings.base);
   function setBase(id) {
     baseSource = getBase(id);
     if (baseLayer) map.removeLayer(baseLayer);
+    if (fallbackLayer) map.removeLayer(fallbackLayer);
+    fallbackLayer = null;
     // Stop zooming where the source has nothing more to show (plus a little digital zoom).
     map.setMaxZoom(maxZoomFor(baseSource));
     baseLayer = sourceLayer(baseSource).addTo(map);
     baseLayer.bringToBack();
+    // Zoomed out past a source's tiles, another map stands in for it.
+    if (baseSource.fallback) {
+      fallbackLayer = sourceLayer(getBase(baseSource.fallback), {
+        maxZoom: baseSource.minNativeZoom - SHRINK_ZOOM - 1,
+      }).addTo(map);
+      fallbackLayer.bringToBack();
+    }
     updateZoomState();
   }
   setBase(settings.base);
