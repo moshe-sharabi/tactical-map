@@ -1,4 +1,5 @@
 /** Small DOM helpers. All text goes through textContent; no HTML strings from user data. */
+import { tr } from '../i18n/i18n.js';
 
 import { VERSION } from '../version.js';
 
@@ -19,13 +20,15 @@ export function h(tag, props, ...children) {
     if (value == null || value === false) continue;
     if (key.startsWith('on') && typeof value === 'function') el.addEventListener(key.slice(2).toLowerCase(), value);
     else if (key === 'class') el.className += (el.className ? ' ' : '') + value;
-    else if (key === 'text') el.textContent = value;
+    // Fixed UI strings are translated here, so most call sites don't need to (see i18n.js).
+    else if (key === 'text') el.textContent = tr(value);
+    else if (key === 'title' || key === 'aria-label' || key === 'placeholder') el.setAttribute(key, tr(String(value)));
     else if (key in el && !key.includes('-') && key !== 'list' && key !== 'form') el[key] = value;
     else el.setAttribute(key, value === true ? '' : String(value));
   }
   for (const child of children.flat()) {
     if (child == null || child === false) continue;
-    el.append(child);
+    el.append(typeof child === 'string' ? tr(child) : child);
   }
   return el;
 }

@@ -21,7 +21,7 @@ test('the service worker caches every app file, and only files that exist', asyn
   for (const path of shell) await access(new URL(path, root));
 
   const jsFiles = [];
-  for (const dir of ['js', 'js/core', 'js/geo', 'js/ui']) {
+  for (const dir of ['js', 'js/core', 'js/geo', 'js/i18n', 'js/ui']) {
     for (const f of await readdir(new URL(dir, root))) if (f.endsWith('.js')) jsFiles.push(`${dir}/${f}`);
   }
   for (const f of jsFiles) assert.ok(shell.includes(f), `${f} missing from APP_SHELL in sw.js`);

@@ -20,6 +20,7 @@ import {
 /** Zoom levels a source with a stand-in map is still shown below its shallowest tiles (shrunk). */
 const SHRINK_ZOOM = 1;
 import { gridGeo } from '../core/snapshot.js';
+import { plural, t, tr } from '../i18n/i18n.js';
 import { h, icon } from './dom.js';
 import { createRouteTool } from './route-draw.js';
 
@@ -80,7 +81,7 @@ function crossing(points, key, value) {
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 function bearingText(deg, unit) {
-  return unit === 'mils' ? `${Math.round(toMils(deg))} מיל׳` : `${Math.round(deg)}°`;
+  return unit === 'mils' ? t('{n} מיל׳', { n: Math.round(toMils(deg)) }) : `${Math.round(deg)}°`;
 }
 
 /**
@@ -139,7 +140,9 @@ export function createMap(options) {
     const z = map.getZoom();
     zoomInBtn.disabled = z >= map.getMaxZoom();
     const shallow = baseSource.fallback && z < baseSource.minNativeZoom - SHRINK_ZOOM;
-    digitalBadge.textContent = shallow ? `${baseSource.name}: התקרב כדי לראות` : 'הגדלה דיגיטלית';
+    digitalBadge.textContent = shallow
+      ? t('{name}: התקרב כדי לראות', { name: tr(baseSource.name) })
+      : t('הגדלה דיגיטלית');
     digitalBadge.hidden = !shallow && z <= baseSource.maxNativeZoom;
   }
   map.on('zoomend zoomlevelschange', updateZoomState);
@@ -273,7 +276,7 @@ export function createMap(options) {
         poly.coordinates.map(([lon, lat]) => [lat, lon]),
         { ...polygonStyle(false), interactive: true },
       )
-        .bindTooltip(`בראשית ${poly.name}`, { sticky: true, direction: 'top' })
+        .bindTooltip(t('בראשית {name}', { name: poly.name }), { sticky: true, direction: 'top' })
         .addTo(allPolygonsLayer);
     }
   }
@@ -358,7 +361,7 @@ export function createMap(options) {
         poly.coordinates.map(([lon, lat]) => [lat, lon]),
         polygonStyle(true),
       )
-        .bindTooltip(`בראשית ${poly.name}`, { permanent: false, direction: 'top' })
+        .bindTooltip(t('בראשית {name}', { name: poly.name }), { permanent: false, direction: 'top' })
         .addTo(polygonsLayer);
     }
   }
@@ -424,8 +427,11 @@ export function createMap(options) {
         h('div', {
           text:
             measurePts.length > 2
-              ? `מקטע אחרון: ${formatDistance(last.distance)} · כיוון ${bearingText(last.bearing, settings.angle)}`
-              : `כיוון ${bearingText(last.bearing, settings.angle)}`,
+              ? t('מקטע אחרון: {d} · כיוון {b}', {
+                  d: formatDistance(last.distance),
+                  b: bearingText(last.bearing, settings.angle),
+                })
+              : t('כיוון {b}', { b: bearingText(last.bearing, settings.angle) }),
         }),
       ),
     );
@@ -783,7 +789,7 @@ export function createMap(options) {
         null,
         h('div', {
           text: pinned
-            ? `נעצת ${pinned === 1 ? 'נקודה אחת' : `${pinned} נקודות`}. הזז את המפה לנקודה הבאה`
+            ? t('נעצת {what}. הזז את המפה לנקודה הבאה', { what: plural(pinned, 'נקודה אחת', '{n} נקודות') })
             : 'הזז את המפה כך שהכוונת על המקום',
         }),
         h('div.coord', { dir: 'ltr', text: value }),
@@ -843,7 +849,7 @@ export function createMap(options) {
     const on = !!document.fullscreenElement;
     fullscreenBtn.setAttribute('aria-pressed', String(on));
     fullscreenBtn.replaceChildren(icon(on ? 'minimize-2' : 'maximize-2'));
-    fullscreenBtn.setAttribute('aria-label', on ? 'צא ממסך מלא' : 'מסך מלא');
+    fullscreenBtn.setAttribute('aria-label', t(on ? 'צא ממסך מלא' : 'מסך מלא'));
   });
 
   /* ------------------------------- events ------------------------------- */

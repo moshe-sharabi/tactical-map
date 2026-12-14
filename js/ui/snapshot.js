@@ -7,6 +7,10 @@ import { retriesFor, tileUrl } from '../core/layers.js';
 import { TILE_SIZE, gridLines, metersPerPixel, niceLength, planSnapshot, toImage } from '../core/snapshot.js';
 import { formatDistance } from '../geo/measure.js';
 import { arrowsAlong, routeColor, routeLength } from '../core/route.js';
+import { getLang } from '../i18n/i18n.js';
+
+/** Text in the image runs right-to-left in Hebrew and left-to-right in English. */
+const textDir = () => (getLang() === 'he' ? 'rtl' : 'ltr');
 
 const COLORS = {
   signal: '#e2520c',
@@ -224,7 +228,7 @@ function drawTracks(ctx, plan, routes, k) {
     ctx.stroke();
     ctx.fillStyle = COLORS.ink;
     ctx.textBaseline = 'middle';
-    ctx.direction = 'rtl';
+    ctx.direction = textDir();
     ctx.textAlign = 'right';
     ctx.fillText(text, x + w - pad, y + h / 2);
   }
@@ -287,7 +291,7 @@ function drawPoints(ctx, plan, points, describe, k) {
     ctx.fillStyle = COLORS.ink;
     ctx.textBaseline = 'top';
     ctx.font = `600 ${13 * k}px ${SANS}`;
-    ctx.direction = 'rtl';
+    ctx.direction = textDir();
     ctx.textAlign = 'right';
     ctx.fillText(name, x + w - pad, y + 4 * k);
     ctx.font = `500 ${12 * k}px ${MONO}`;
@@ -315,7 +319,7 @@ function drawScaleAndNorth(ctx, plan, lat, k) {
   ctx.lineWidth = 1.2 * k;
   ctx.strokeRect(x, y - 3 * k, px, 5 * k);
   ctx.font = `500 ${11 * k}px ${SANS}`;
-  ctx.direction = 'rtl';
+  ctx.direction = textDir();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   ctx.fillText(formatDistance(meters), x + px / 2, y - 6 * k);
@@ -355,7 +359,7 @@ function drawFooter(ctx, plan, info, k) {
 
   ctx.fillStyle = COLORS.ink;
   ctx.font = `600 ${14 * k}px ${SANS}`;
-  ctx.direction = 'rtl';
+  ctx.direction = textDir();
   ctx.textAlign = 'right';
   ctx.fillText(info.title, plan.width - pad, top + 24 * k);
   ctx.fillStyle = COLORS.ink2;

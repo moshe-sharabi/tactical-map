@@ -7,6 +7,7 @@
  * and the others stay available so the user can switch.
  */
 import { dmsToDecimal } from '../geo/angles.js';
+import { t } from '../i18n/i18n.js';
 import { fromItm } from '../geo/itm.js';
 import { fromMgrs } from '../geo/mgrs.js';
 import { fromUtm } from '../geo/utm.js';
@@ -244,7 +245,7 @@ export function parseText(input) {
     // Several stops from one link (Google directions) share a span: number them.
     const sameSpan = detections.filter((o) => o.start === d.start);
     if (d.name && sameSpan.length > 1) d.name = `${d.name} ${sameSpan.indexOf(d) + 1}`;
-    if (!d.name) d.name = `נקודה ${i + 1}`;
+    if (!d.name) d.name = t('נקודה {n}', { n: i + 1 });
   });
   return { detections, unresolved };
 }

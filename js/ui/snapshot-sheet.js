@@ -2,6 +2,7 @@
 import { LTR, estimateBytes, formatSizeRange, sourceAtZoom, sourceLabel } from '../core/layers.js';
 import { defaultQuality, planSnapshot, qualityOptions } from '../core/snapshot.js';
 import { formatDistance, inverse } from '../geo/measure.js';
+import { plural, t, tr } from '../i18n/i18n.js';
 import { h, icon } from './dom.js';
 import { download, toast } from './feedback.js';
 import { openSheet, whenClosed } from './sheets.js';
@@ -76,7 +77,7 @@ export function openSnapshotSheet(ctx) {
           null,
           h('strong', { text: o.name }),
           h('small', {
-            text: `${LTR(`${o.width}×${o.height}`)} · ${o.mpp < 1 ? o.mpp.toFixed(2) : o.mpp.toFixed(1)} מ׳ לפיקסל · ${formatSizeRange(estimateBytes(map.source, o.width, o.height + footerHeight(o.width)))}`,
+            text: `${LTR(`${o.width}×${o.height}`)} · ${t('{n} מ׳ לפיקסל', { n: o.mpp < 1 ? o.mpp.toFixed(2) : o.mpp.toFixed(1) })} · ${formatSizeRange(estimateBytes(map.source, o.width, o.height + footerHeight(o.width)))}`,
           }),
         ),
       ),
@@ -116,7 +117,7 @@ export function openSnapshotSheet(ctx) {
     setBusy(true);
     bar.hidden = false;
     bar.value = 0;
-    progress.textContent = 'טוען אריחי מפה…';
+    progress.textContent = t('טוען אריחי מפה…');
     try {
       const { canvas, failed } = await renderSnapshot({
         source,
@@ -130,28 +131,31 @@ export function openSnapshotSheet(ctx) {
         grid: state.grid === 'none' ? null : state.grid,
         describe: ctx.describe,
         caption: {
-          title: `${source.name} · ${LTR(source.provider)}${inArea.length ? ` · ${inArea.length === 1 ? 'נקודה אחת' : `${inArea.length} נקודות`}` : ''}`,
-          corners: `צפון-מערב ${ctx.describe({ lat: bounds.north, lon: bounds.west })}   ·   דרום-מזרח ${ctx.describe({ lat: bounds.south, lon: bounds.east })}`,
+          title: `${tr(source.name)} · ${LTR(source.provider)}${inArea.length ? ` · ${plural(inArea.length, 'נקודה אחת', '{n} נקודות')}` : ''}`,
+          corners: t('צפון-מערב {nw}   ·   דרום-מזרח {se}', {
+            nw: ctx.describe({ lat: bounds.north, lon: bounds.west }),
+            se: ctx.describe({ lat: bounds.south, lon: bounds.east }),
+          }),
           date: `${pad2(now.getDate())}.${pad2(now.getMonth() + 1)}.${now.getFullYear()} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
         },
         signal: controller.signal,
         onProgress: (done, total) => {
           bar.value = done / total;
-          progress.textContent = `טוען אריחי מפה ${done}/${total}`;
+          progress.textContent = t('טוען אריחי מפה {done}/{total}', { done, total });
         },
       });
-      progress.textContent = 'שומר תמונה…';
+      progress.textContent = t('שומר תמונה…');
       const type = source.imagery ? 'image/jpeg' : 'image/png';
       const blob = await canvasToBlob(canvas, type, 0.9);
       canvas.width = 0; // free the memory now, not at the next GC
       const file = `${ctx.fileName}.${type === 'image/jpeg' ? 'jpg' : 'png'}`;
       progress.textContent = failed
-        ? `${failed} אריחים לא נטענו ומופיעים באפור. נסה שוב או בחר מפה אחרת.`
-        : `מוכן: ${file} · ${(blob.size / 1e6).toFixed(1)} MB`;
+        ? t('{n} אריחים לא נטענו ומופיעים באפור. נסה שוב או בחר מפה אחרת.', { n: failed })
+        : t('מוכן: {file} · {size} MB', { file, size: (blob.size / 1e6).toFixed(1) });
       return { blob, file, type };
     } catch (err) {
       if (err?.name === 'AbortError') return null;
-      progress.textContent = 'יצירת התמונה נכשלה. נסה איכות נמוכה יותר.';
+      progress.textContent = t('יצירת התמונה נכשלה. נסה איכות נמוכה יותר.');
       return null;
     } finally {
       bar.hidden = true;
@@ -167,7 +171,7 @@ export function openSnapshotSheet(ctx) {
         const out = await produce();
         if (!out) return;
         download(out.file, out.blob, out.type);
-        toast(`נשמר ${out.file}`);
+        toast(t('נשמר {file}', { file: out.file }));
       },
     },
     icon('download', 'icon-sm'),
@@ -207,7 +211,7 @@ export function openSnapshotSheet(ctx) {
     'צילום מפה',
     h('p', {
       text: `${formatDistance(width)} × ${formatDistance(height)} · ${sourceLabel(map.source)}${
-        map.overlays.length ? ` + ${map.overlays.map((o) => o.name).join(', ')}` : ''
+        map.overlays.length ? ` + ${map.overlays.map((o) => tr(o.name)).join(', ')}` : ''
       }`,
     }),
     options.length ? qualityList : h('p', { text: 'האזור גדול מדי לתמונה. סמן אזור קטן יותר או התרחק במפה.' }),
@@ -215,10 +219,14 @@ export function openSnapshotSheet(ctx) {
     h(
       'div.check-list',
       null,
-      check(inArea.length ? `נקודות עם שם ונ.צ. (${inArea.length})` : 'נקודות עם שם ונ.צ.', 'points'),
-      check(polygons.length ? `פוליגוני בראשית (${polygons.length})` : 'פוליגוני בראשית', 'polygons', !polygons.length),
+      check(inArea.length ? `${t('נקודות עם שם ונ.צ.')} (${inArea.length})` : 'נקודות עם שם ונ.צ.', 'points'),
+      check(
+        polygons.length ? `${t('פוליגוני בראשית')} (${polygons.length})` : 'פוליגוני בראשית',
+        'polygons',
+        !polygons.length,
+      ),
       check('קו בין הנקודות', 'route', ctx.points.length < 2),
-      check(routes.length ? `צירים (${routes.length})` : 'צירים', 'routes', !routes.length),
+      check(routes.length ? `${t('צירים')} (${routes.length})` : 'צירים', 'routes', !routes.length),
       gridSelect,
     ),
     h('p.snapshot-note', {

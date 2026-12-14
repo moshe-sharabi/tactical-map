@@ -16,6 +16,7 @@ import {
   routeLength,
   simplify,
 } from '../core/route.js';
+import { plural, t } from '../i18n/i18n.js';
 import { h } from './dom.js';
 
 /** Freehand samples closer than this on screen are skipped. */
@@ -246,15 +247,15 @@ export function createRouteTool(o) {
     const last = legs.at(-1);
     panel.status.textContent = !draft.coords.length
       ? mode === 'tap'
-        ? 'הקש על המפה נקודה אחר נקודה לאורך הציר'
-        : 'צייר באצבע (או בעכבר) לאורך הציר. שתי אצבעות מזיזות ומגדילות.'
+        ? t('הקש על המפה נקודה אחר נקודה לאורך הציר')
+        : t('צייר באצבע (או בעכבר) לאורך הציר. שתי אצבעות מזיזות ומגדילות.')
       : legs.length
-        ? `${formatDistance(routeLength(draft.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}${
+        ? `${formatDistance(routeLength(draft.coords))} · ${plural(legs.length, 'מקטע אחד', '{n} מקטעים')}${
             last && legs.length <= MAX_LABELED_LEGS
-              ? ` · אחרון: ${formatDistance(last.distance)}, ${o.bearingText(last.bearing)}`
+              ? t(' · אחרון: {d}, {b}', { d: formatDistance(last.distance), b: o.bearingText(last.bearing) })
               : ''
           }`
-        : 'המשך: עוד נקודה';
+        : t('המשך: עוד נקודה');
     panel.finishBtn.disabled = draft.coords.length < 2;
     panel.undoBtn.disabled = !draft.steps.length;
     for (const b of panel.modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
@@ -270,7 +271,7 @@ export function createRouteTool(o) {
         null,
         h('strong', { text: r.name }),
         h('div', {
-          text: `${formatDistance(routeLength(r.coords))} · ${legs.length === 1 ? 'מקטע אחד' : `${legs.length} מקטעים`}`,
+          text: `${formatDistance(routeLength(r.coords))} · ${plural(legs.length, 'מקטע אחד', '{n} מקטעים')}`,
         }),
         colorSwatches(routeColor(r), (hex) => recolor(r.id, hex)),
         h(

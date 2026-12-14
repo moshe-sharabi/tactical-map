@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.4.0]
+
+### Added
+
+- English interface: "שפה · Language" in the menu switches every label, message, sheet and map text to English,
+  and the layout to left-to-right. The choice is kept. Point and route names stay as written. The sample
+  message and default names ("Point 1", "Route 1") follow the language, and so does the text in a map image.
+
+### Fixed
+
+- Layout that assumed right-to-left (padding, alignment of coordinates) now follows the page direction.
+
 ## [3.3.3]
 
 ### Changed
