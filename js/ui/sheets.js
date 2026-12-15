@@ -318,7 +318,7 @@ export function openMenuSheet(ctx) {
     h(
       'div.colophon',
       null,
-      h('div', null, 'ממיר נ.צ. · גרסה ', h('span.mono', { text: VERSION })),
+      h('div', null, 'מפה טקטית · גרסה ', h('span.mono', { text: VERSION })),
       h(
         'div',
         null,

@@ -110,7 +110,7 @@ export default {
   נקודה: 'Point',
   '"{name}" נשמר': '"{name}" saved',
   '"{name}" עברה למקום {n}': '"{name}" moved to place {n}',
-  'ממיר נ.צ.': 'Coordinate Converter',
+  'מפה טקטית': 'Tactical Map',
   'UTM 36N, קיצור שדה': 'UTM 36N, field short form',
   'רשת ישראל החדשה': 'Israeli Transverse Mercator',
   'מעלות עשרוניות': 'Decimal degrees',
@@ -308,7 +308,7 @@ export default {
   כיוון: 'Bearing',
   מעלות: 'Degrees',
   'מילים (6400)': 'Mils (6400)',
-  'ממיר נ.צ. · גרסה ': 'Coordinate Converter · version ',
+  'מפה טקטית · גרסה ': 'Tactical Map · version ',
   'פיתח משה שרעבי · ': 'By Moshe Sharabi · ',
   וואטסאפ: 'WhatsApp',
   'קוד מקור': 'Source code',
@@ -358,8 +358,8 @@ export default {
   'קו בין הנקודות': 'Line between the points',
   'בפינות התמונה: נ.צ. של שתי הפינות, קנה מידה, חץ צפון, מקור המפה ותאריך. המפה נטענת ישירות משרת המקור.':
     "In the image's corners: coordinates of two corners, scale, north arrow, map source and date. The map loads straight from its source.",
-  'ממיר נקודות ציון: UTM, רשת ישראל, MGRS, מעלות וקישורי מפה. מפה, ייצוא ל-KML ולקובץ מרשם.':
-    'Coordinate converter: UTM, Israeli grid, MGRS, degrees and map links. Map, export to KML and prescription files.',
+  'מפה, ניווט וממיר נקודות ציון: UTM, רשת ישראל, MGRS, מעלות וקישורי מפה. צירים, צילום מפה, ייצוא ל-KML ולקובץ מרשם.':
+    'Map, navigation and coordinate converter: UTM, Israeli grid, MGRS, degrees and map links. Routes, map images, export to KML and prescription files.',
   התקרב: 'Zoom in',
   התרחק: 'Zoom out',
   'הצג את כל הנקודות': 'Show all points',

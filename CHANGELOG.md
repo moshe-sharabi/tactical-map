@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.5.0]
+
+### Changed
+
+- The app is now called "מפה טקטית" (Tactical Map), in the browser tab, the installed app and the menu.
+- A point's details keep only "Show on map" and "Navigate". Rename by tapping the name, remove with the
+  row's delete button and reorder by dragging the handle, as for routes. The name field and the move up,
+  move down and remove buttons are gone.
+- A tap on a point's name edits it right away, also when the point is closed, as for a route.
+
 ## [3.4.1]
 
 ### Fixed
