@@ -408,6 +408,9 @@ test('map image: frame the points, pick quality, download a JPEG', async ({ page
 });
 
 test('map image: an overlay that stops shallower than the image is enlarged, not left out', async ({ page }) => {
+  // Tiles seen on the map would be reused from the device; this test watches the requests.
+  await page.evaluate(() => localStorage.setItem('tm.settings', JSON.stringify({ tileCache: false })));
+  await page.reload();
   await serveTiles(page);
   await enter(page, 'כינוס 724021/547439\nתצפית 723400/548100');
   await openMap(page);
@@ -1255,4 +1258,168 @@ test('reorder routes by dragging the handle', async ({ page }) => {
   }
   await expect(routeNames).toHaveText(['ג', 'א', 'ב']);
   await expect(page.locator('#toast')).toContainText('עבר למקום 1');
+});
+
+/* --------------------------------- offline maps -------------------------------- */
+
+/** Opens the offline maps screen from the layers menu. */
+async function openOffline(page) {
+  await page.locator('[data-map="layers"]').click();
+  await page.locator('#layersPanel').getByRole('button', { name: 'מפות אופליין' }).click();
+  await expect(page.locator('#sheet').getByRole('heading', { name: 'מפות אופליין' })).toBeVisible();
+}
+
+/** Downloads the area around the points at the least detail offered. */
+async function downloadArea(page, name) {
+  await openOffline(page);
+  const sheet = page.locator('#sheet');
+  await sheet.getByRole('button', { name: 'הורדת אזור' }).click();
+  await expect(page.locator('.map-readout')).toContainText('סמן את האזור להורדה');
+  await page.getByRole('button', { name: 'סביב הנקודות' }).click();
+  await expect(sheet.getByRole('heading', { name: 'הורדת אזור' })).toBeVisible();
+  const choices = sheet.locator('input[name="detail"]');
+  expect(await choices.count()).toBeGreaterThanOrEqual(3);
+  await expect(sheet.locator('.choice-list small').first()).toContainText('אריחים');
+  await choices.last().check();
+  await sheet.getByRole('textbox', { name: 'שם האזור' }).fill(name);
+  await sheet.getByRole('button', { name: 'הורדה', exact: true }).click();
+  await expect(page.locator('#toast')).toContainText(`"${name}" זמין בלי חיבור`);
+  await expect(page.locator('#dlChip')).toBeHidden();
+}
+
+test('offline maps: download an area, and see it without a connection', async ({ page, context }) => {
+  await serveTiles(page);
+  await enter(page, 'כינוס 724021/547439\nתצפית 723400/548100');
+  await openMap(page);
+  await downloadArea(page, 'אזור בדיקה');
+
+  await openOffline(page);
+  const sheet = page.locator('#sheet');
+  const pack = sheet.locator('.offline-pack');
+  await expect(pack).toHaveCount(1);
+  await expect(pack).toContainText('אזור בדיקה');
+  await expect(pack).toContainText('לוויין · Google');
+  await expect(pack.locator('.offline-partial')).toHaveCount(0);
+
+  // No connection: the tile servers fail, and the map shows the kept tiles.
+  await page.unroute(TILE_HOSTS);
+  const requested = [];
+  await page.route(TILE_HOSTS, (route) => {
+    requested.push(route.request().url());
+    return route.abort();
+  });
+  await context.setOffline(true);
+  await expect(page.locator('#offlineChip')).toBeVisible();
+  await pack.locator('.offline-name').click();
+  await expect(page.locator('#sheet')).toBeHidden();
+  await expect
+    .poll(() => page.locator('.leaflet-tile-pane img.leaflet-tile-loaded[src^="blob:"]').count())
+    .toBeGreaterThan(0);
+  expect(requested).toEqual([]);
+  await context.setOffline(false);
+  await expect(page.locator('#offlineChip')).toBeHidden();
+});
+
+test('offline maps: save an area to a file, delete it, and load it back', async ({ page }) => {
+  await serveTiles(page);
+  await enter(page, 'כינוס 724021/547439\nתצפית 723400/548100');
+  await openMap(page);
+  await downloadArea(page, 'עין גדי');
+
+  await openOffline(page);
+  const sheet = page.locator('#sheet');
+  const tiles = await page.evaluate(async () => {
+    const db = await new Promise((r) => (indexedDB.open('tm-tiles').onsuccess = (e) => r(e.target.result)));
+    return new Promise(
+      (r) => (db.transaction('packs').objectStore('packs').getAll().onsuccess = (e) => r(e.target.result[0].tiles)),
+    );
+  });
+  expect(tiles).toBeGreaterThan(5);
+
+  const download = page.waitForEvent('download');
+  await sheet.getByRole('button', { name: 'שמור לקובץ' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^Offline_\d{8}_[A-Z0-9]+\.zip$/);
+  const path = await file.path();
+  const bytes = await readFile(path);
+  expect(bytes.subarray(0, 2).toString()).toBe('PK');
+  expect(bytes.includes(Buffer.from('"format": "tactical-map-offline"'))).toBe(true);
+
+  await sheet.getByRole('button', { name: 'מחק אזור' }).click();
+  await sheet.getByRole('button', { name: 'מחק', exact: true }).click();
+  await expect(page.locator('#toast')).toContainText('"עין גדי" נמחק');
+  await expect(sheet.getByText('עוד לא הורדת אזורים.')).toBeVisible();
+
+  const chooser = page.waitForEvent('filechooser');
+  await sheet.getByRole('button', { name: 'טעינה מקובץ' }).click();
+  await (await chooser).setFiles(path);
+  await expect(page.locator('#toast')).toContainText('"עין גדי" נטען וזמין בלי חיבור');
+  await openOffline(page);
+  await expect(sheet.locator('.offline-pack')).toHaveCount(1);
+  await expect(sheet.locator('.offline-pack')).toContainText('עין גדי');
+  await expect(sheet.locator('.offline-partial')).toHaveCount(0);
+});
+
+test('offline maps: a file that is not an offline map is refused', async ({ page }) => {
+  await page.locator('[data-action="menu"]').first().click();
+  await page.locator('#fileInput').setInputFiles({
+    name: 'other.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from('not a zip at all'),
+  });
+  await expect(page.locator('#toast')).toContainText('הקובץ אינו מפה אופליין שנשמרה באתר.');
+});
+
+test('offline maps: tiles seen on the map are kept, within the size chosen', async ({ page }) => {
+  await serveTiles(page);
+  await openMap(page);
+  await expect.poll(() => page.locator('img.leaflet-tile-loaded').count()).toBeGreaterThan(0);
+  await page.waitForTimeout(800); // kept tiles are written together, a moment later
+
+  await openOffline(page);
+  const sheet = page.locator('#sheet');
+  await expect(sheet.locator('.offline-usage')).toContainText(/שמורים .* \(\d+ אריחים\)/);
+  await expect(sheet.getByRole('checkbox', { name: /שמור במכשיר כל מפה שנצפתה/ })).toBeChecked();
+  await sheet.getByRole('combobox', { name: 'גודל מרבי' }).selectOption('500');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tm.settings')).tileCacheMB)).toBe(500);
+
+  await sheet.getByRole('button', { name: 'נקה', exact: true }).click();
+  await expect(page.locator('#toast')).toContainText('המפות שנצפו נמחקו מהמכשיר');
+  await expect(sheet.locator('.offline-usage')).toContainText('(0 אריחים)');
+
+  await sheet.getByRole('checkbox', { name: /שמור במכשיר כל מפה שנצפתה/ }).uncheck();
+  await expect(sheet.getByRole('combobox', { name: 'גודל מרבי' })).toBeDisabled();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tm.settings')).tileCache)).toBe(false);
+});
+
+test('offline maps: a stopped download is kept in part and finished later', async ({ page }) => {
+  let delay = 200;
+  await page.route(TILE_HOSTS, async (route) => {
+    await new Promise((r) => setTimeout(r, delay));
+    await route
+      .fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: TILE })
+      .catch(() => {});
+  });
+  await enter(page, 'כינוס 724021/547439\nתצפית 723400/548100');
+  await openMap(page);
+  await openOffline(page);
+  const sheet = page.locator('#sheet');
+  await sheet.getByRole('button', { name: 'הורדת אזור' }).click();
+  await page.getByRole('button', { name: 'סביב הנקודות' }).click();
+  await sheet.locator('input[name="detail"]').nth(1).check();
+  await sheet.getByRole('button', { name: 'הורדה', exact: true }).click();
+  const chip = page.locator('#dlChip');
+  await expect(chip.locator('.dl-percent')).not.toHaveText('0%');
+  await chip.getByRole('button', { name: 'עצור' }).click();
+  await expect(page.locator('#toast')).toContainText('ההורדה נעצרה');
+  await expect(chip).toBeHidden();
+
+  await openOffline(page);
+  await expect(sheet.locator('.offline-partial')).toContainText(/חלקי: חסרים \d+ אריחים/);
+  delay = 0;
+  await sheet.getByRole('button', { name: 'השלם הורדה' }).click();
+  await expect(page.locator('#toast')).toContainText('זמין בלי חיבור');
+  await openOffline(page);
+  await expect(sheet.locator('.offline-pack')).toHaveCount(1);
+  await expect(sheet.locator('.offline-partial')).toHaveCount(0);
 });

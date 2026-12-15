@@ -155,7 +155,14 @@
       </header>
 
       <section class="nav-panel" id="navPanel" aria-label="ניווט" hidden></section>
-      <div class="rec-chip" id="recChip" role="status" hidden></div>
+      <div class="map-chips">
+        <div class="rec-chip" id="recChip" role="status" hidden></div>
+        <div class="rec-chip dl-chip" id="dlChip" role="status" hidden></div>
+        <div class="rec-chip offline-chip" id="offlineChip" role="status" hidden>
+          <svg class="icon icon-sm" aria-hidden="true"><use href="assets/icons.svg#wifi-off" /></svg>
+          <span>אין חיבור: מוצגות מפות ששמרת</span>
+        </div>
+      </div>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
       <aside class="drawer" id="drawer" data-snap="peek" aria-label="נקודות וצירים">
@@ -280,7 +287,7 @@
       <div class="sheet-body" id="sheetBody"></div>
     </dialog>
 
-    <input type="file" id="fileInput" accept=".kml,.gpx,.geojson,.json,.csv,.pr" hidden />
+    <input type="file" id="fileInput" accept=".kml,.gpx,.geojson,.json,.csv,.pr,.zip" hidden />
     <div class="dropzone" id="dropzone" hidden>שחרר קובץ KML, GPX, GeoJSON, CSV או מרשם</div>
   </body>
 </html>

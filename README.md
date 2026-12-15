@@ -66,6 +66,21 @@ requests are map tiles and, when a point is expanded, its elevation.
   download or share a JPEG/PNG at a chosen quality, with an estimated file size for each. The image has the
   points with their names and coordinates, optional UTM or ITM grid, Bereshit polygons, route, scale bar,
   north arrow, corner coordinates, source and date.
+- **Offline maps** (layers menu or main menu, "מפות אופליין"):
+  - **Download an area:** mark it on the map as for the map image, name it, and pick the detail (each
+    level shows its tile count and estimated size). The base map on screen and the overlays turned on are
+    saved, from zoom 6 down to the chosen zoom. A chip on the map shows the progress and stops it; a stopped
+    or cut-short download is kept in part and finished later, and a saved area can be downloaded again to update it.
+  - **Without a connection** the map shows the saved tiles, and past an area's detail it enlarges the deepest
+    one kept. A chip says the device is offline. The map image uses saved tiles too.
+  - **Save to a file and load it back** (to move an area to another device, or keep a copy): a ZIP with
+    `metadata.json` and a plain `tiles/<map>/<z>/<x>/<y>` tree, so any ZIP tool opens it. Load it from the
+    offline maps screen, "open file", or by dropping it on the window.
+  - **Maps seen** on the map are kept too (on by default, up to 1 GB, adjustable from 250 MB to 5 GB, oldest
+    out first, clearable). Saved areas don't count against this limit and stay until deleted. The site asks the
+    browser to keep its storage under pressure.
+  - Tiles are stored in IndexedDB. OpenStreetMap, OpenTopoMap and Waymarked Trails are run by volunteers whose
+    terms forbid bulk downloads: their tiles seen on the map are kept, but areas aren't downloaded from them.
 - **Export** to KML, GPX, GeoJSON, CSV and Evo prescription (`.pr`); **import** the same formats.
 - **Share** a named set of the points and routes you choose: as a link that reopens them (encoded in the URL
   fragment, so no server is involved), or as a KML or GPX file to open later in this site or another app.
@@ -135,13 +150,16 @@ when a Hebrew string in the code or in `index.html` has no English entry, or an 
 index.html                 page markup
 css/app.css                styles and design tokens (see docs/DESIGN.md)
 js/app.js                  controller: state, rendering, actions
-js/ui/                     DOM code: map, route drawing, navigation, track recording, map image, sheets, storage, feedback, DOM helpers
+js/ui/                     DOM code: map, route drawing, navigation, track recording, map image, offline maps
+                           (tile-store.js: tiles in IndexedDB; tiles.js: loading a tile; offline.js: downloads and
+                           files), sheets, storage, feedback, DOM helpers
 js/core/                   DOM-free logic, unit tested
   parse.js                 finds coordinates in text and names them
   links.js                 reads map links
   formats.js               output formats and message conversion
   layers.js                map sources, tile URLs, zoom limits
   snapshot.js              map image planning: tiles, quality options, grid
+  offline.js               offline areas: tiles per zoom, detail choices and sizes, the ZIP file
   points.js                applies user edits to detected points
   io.js                    import and export (KML, GPX, GeoJSON, CSV, .pr)
   share.js                 share links
