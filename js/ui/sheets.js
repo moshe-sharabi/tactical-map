@@ -245,7 +245,19 @@ export function openMenuSheet(ctx) {
           icon('file-up'),
           h('span', { text: 'פתיחת קובץ' }),
           h('span'),
-          h('span.sub', { text: 'KML, GPX, GeoJSON, CSV או מרשם. אפשר גם לגרור קובץ לחלון.' }),
+          h('span.sub', { text: 'KML, GPX, GeoJSON, CSV, מרשם או מפה אופליין (ZIP). אפשר גם לגרור קובץ לחלון.' }),
+        ),
+      ),
+      h(
+        'li',
+        null,
+        h(
+          'button',
+          { type: 'button', onclick: ctx.onOffline },
+          icon('cloud-download'),
+          h('span', { text: 'מפות אופליין' }),
+          h('span'),
+          h('span.sub', { text: 'הורדת אזורים לשימוש בלי קליטה, ושמירה לקובץ' }),
         ),
       ),
       h(

@@ -16,6 +16,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   overlays: [], // ids from OVERLAY_SOURCES
   grid: 'none', // none | utm | itm: coordinate grid on the map
   navHeading: 'auto', // auto | compass | gps: where navigation takes the heading from
+  tileCache: true, // keep map tiles seen on the map, for use without a connection
+  tileCacheMB: 1000, // how much of them, at most
 });
 
 function read(key, fallback) {

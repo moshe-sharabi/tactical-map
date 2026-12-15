@@ -37,6 +37,16 @@ import { createNavigator } from './ui/nav.js';
 import { createRecorder, takeLeftoverTrack } from './ui/recorder.js';
 import { makeSortable } from './ui/reorder.js';
 import { openSnapshotSheet } from './ui/snapshot-sheet.js';
+import { createOffline } from './ui/offline.js';
+import { openDownloadSheet, openOfflineSheet } from './ui/offline-sheet.js';
+import {
+  clearSeen,
+  configure as configureTiles,
+  deletePack,
+  listPacks,
+  seenUsage,
+  storageEstimate,
+} from './ui/tile-store.js';
 import {
   closeSheet,
   examplesTable,
@@ -46,6 +56,7 @@ import {
   openConfirmSheet,
   openShareSheet,
   openMenuSheet,
+  whenClosed,
 } from './ui/sheets.js';
 import { addToHistory, loadSession, loadSettings, saveSession, saveSettings } from './ui/storage.js';
 
@@ -115,6 +126,8 @@ prefersDark.addEventListener('change', () => settings.theme === 'auto' && applyT
 function updateSettings(changes) {
   Object.assign(settings, changes);
   saveSettings(settings);
+  if ('tileCache' in changes || 'tileCacheMB' in changes)
+    configureTiles({ enabled: settings.tileCache, limitMB: settings.tileCacheMB });
   // A new language: the simplest way to redraw every string, static and drawn, is a fresh start.
   if ('lang' in changes) return location.reload();
   if ('theme' in changes) applyTheme();
@@ -1000,6 +1013,7 @@ function exportFile(id) {
 }
 
 async function importFromFile(file) {
+  if (/\.zip$/i.test(file.name)) return importOfflineFile(file);
   try {
     const text = await file.text();
     const points = importFile(file.name, text);
@@ -1110,6 +1124,7 @@ const ACTIONS = {
       settings,
       onSettings: updateSettings,
       onImport: () => $('fileInput').click(),
+      onOffline: () => openOffline(),
       onHistory: () => ACTIONS.history(),
       onClear: confirmClear,
       onHelp: openHelpSheet,
@@ -1161,6 +1176,7 @@ function initMap() {
       });
     },
     onRecord: () => recorder?.toggle(),
+    onOffline: () => openOffline(),
     onAdd: (lat, lon) => {
       const [added] = addExtra([{ name: t('נקודה {n}', { n: state.points.length + 1 }), lat, lon }], 'map');
       state.selected = added.key;
@@ -1219,6 +1235,120 @@ function initNav() {
     app.style.setProperty('--nav-h', `${Math.round(box.height)}px`);
     if (!panel.hidden) drawer?.setSnap(drawer.snap);
   }).observe(panel);
+}
+
+/* ------------------------------ offline maps ------------------------------ */
+
+let offline = null;
+let offlineSheetShown = false;
+
+/** Closes the offline maps screen, so that progress updates don't bring it back. */
+function closeOffline() {
+  offlineSheetShown = false;
+  closeSheet();
+}
+
+function initOffline() {
+  configureTiles({ enabled: settings.tileCache, limitMB: settings.tileCacheMB });
+  if (!map) return;
+  offline = createOffline({
+    chip: $('dlChip'),
+    notify: toast,
+    onChange: () => offlineSheetShown && openOffline(),
+  });
+  const chip = $('offlineChip');
+  const showState = () => {
+    chip.hidden = navigator.onLine !== false;
+    // Back online: tiles that failed while offline load now.
+    if (navigator.onLine) map.redrawTiles();
+  };
+  window.addEventListener('online', showState);
+  window.addEventListener('offline', showState);
+  showState();
+}
+
+/** The offline maps screen: saved areas, loading from a file, and the browsing cache. */
+async function openOffline() {
+  if (!offline) return;
+  const [packs, seen, storage] = await Promise.all([listPacks(), seenUsage().catch(() => null), storageEstimate()]);
+  openOfflineSheet({
+    packs,
+    seen,
+    storage,
+    settings,
+    busy: offline.busy,
+    onSettings: (changes) => updateSettings(changes),
+    onNew: () => {
+      closeOffline();
+      showOnMap(() => {
+        map.selectArea((bounds) => openAreaDownload(bounds, packs.length + 1));
+      });
+    },
+    onImport: () => pickFile('.zip,application/zip', importOfflineFile),
+    onShow: (pack) => {
+      closeOffline();
+      if (settings.base !== pack.base) {
+        map.setBase(pack.base);
+        toast(t('מוצגת המפה של "{name}"', { name: pack.name }));
+      }
+      showOnMap(() => map.showArea(pack.bounds));
+    },
+    onResume: (pack) => {
+      closeOffline();
+      void offline.downloadArea({ pack, refresh: pack.state === 'done' });
+    },
+    onExport: (pack) => void offline.exportArea(pack),
+    onDelete: async (pack) => {
+      await deletePack(pack.id).catch(() => toast('המחיקה נכשלה'));
+      toast(t('"{name}" נמחק', { name: pack.name }));
+      openOffline();
+    },
+    onClearSeen: async () => {
+      await clearSeen().catch(() => {});
+      toast('המפות שנצפו נמחקו מהמכשיר');
+      openOffline();
+    },
+  });
+  offlineSheetShown = true;
+  whenClosed(() => (offlineSheetShown = false));
+}
+
+/** After an area was marked on the map: what to download for it. */
+async function openAreaDownload(bounds, n) {
+  const { base, overlays } = map.shownSources();
+  const inside = state.points.find(
+    (p) => p.lat >= bounds.south && p.lat <= bounds.north && p.lon >= bounds.west && p.lon <= bounds.east,
+  );
+  openDownloadSheet({
+    bounds,
+    base,
+    overlays,
+    name: inside?.name || t('אזור {n}', { n }),
+    storage: await storageEstimate(),
+    onStart: (spec) => void offline.downloadArea({ ...spec, bounds, base }),
+    onClose: () => map.clearSelection(),
+  });
+}
+
+async function importOfflineFile(file) {
+  if (!offline) return;
+  closeOffline();
+  const pack = await offline.importArea(file);
+  if (!pack) return;
+  if (settings.base !== pack.base) map.setBase(pack.base);
+  if (pack.bounds) showOnMap(() => map.showArea(pack.bounds));
+}
+
+/** Opens a file chooser for one file. */
+function pickFile(accept, then) {
+  const picker = h('input', { type: 'file', accept, hidden: true });
+  picker.addEventListener('change', () => {
+    const file = picker.files?.[0];
+    picker.remove();
+    if (file) then(file);
+  });
+  document.body.append(picker);
+  picker.click();
 }
 
 function initDrawer() {
@@ -1309,6 +1439,7 @@ function init() {
   initMap();
   initDrawer();
   initNav();
+  initOffline();
 
   const incoming = readIncoming();
   const session = loadSession();

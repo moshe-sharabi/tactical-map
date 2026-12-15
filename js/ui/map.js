@@ -12,7 +12,6 @@ import {
   getOverlay,
   MAX_MAP_ZOOM,
   maxZoomFor,
-  retriesFor,
   sourceLabel,
   tileUrl,
 } from '../core/layers.js';
@@ -23,31 +22,26 @@ import { gridGeo } from '../core/snapshot.js';
 import { plural, t, tr } from '../i18n/i18n.js';
 import { h, icon } from './dom.js';
 import { createRouteTool } from './route-draw.js';
+import { loadTile } from './tiles.js';
 
 const ISRAEL_CENTER = [31.5, 34.9];
 
 /**
  * A Leaflet tile layer for a catalog source; URLs come from the same code as the image export.
- * Past the source's deepest real tiles Leaflet enlarges the last ones (digital zoom), and a tile that
- * fails is retried once per other subdomain before it is given up.
+ * Past the source's deepest real tiles Leaflet enlarges the last ones (digital zoom). Tiles come from
+ * the ones kept for offline use first (see tiles.js), and a tile that fails is retried once per other
+ * subdomain before it is given up.
  */
 function sourceLayer(source, extra = {}) {
-  const retries = retriesFor(source);
   const Layer = L.TileLayer.extend({
     getTileUrl(coords) {
       return tileUrl(source, coords.x, coords.y, coords.z);
     },
     createTile(coords, done) {
       const tile = document.createElement('img');
-      let attempt = 0;
       tile.alt = '';
       tile.setAttribute('role', 'presentation');
-      tile.onload = () => done(null, tile);
-      tile.onerror = (err) => {
-        if (attempt < retries) tile.src = tileUrl(source, coords.x, coords.y, coords.z, ++attempt);
-        else done(err, tile);
-      };
-      tile.src = this.getTileUrl(coords);
+      void loadTile(tile, source, coords, done);
       return tile;
     },
   });
@@ -92,6 +86,7 @@ function bearingText(deg, unit) {
  * @param {(key: string) => void} options.onSelect
  * @param {(key: string, lat: number, lon: number) => void} options.onMove
  * @param {(lat: number, lon: number) => void} options.onAdd
+ * @param {() => void} options.onOffline  opens the offline maps screen
  * @param {() => void} options.onRecord  the record button: start or stop recording the way walked
  * @param {(pos: {lat: number, lon: number, accuracy: number} | null) => void} options.onLocate
  * @param {(message: string) => void} options.notify
@@ -609,6 +604,19 @@ export function createMap(options) {
       setting('כל פוליגוני בראשית', 'bereshitAll', setAllPolygons),
       setting('קו בין הנקודות לפי הסדר', 'route', () => drawRoute()),
       ...OVERLAY_SOURCES.map(overlay),
+      h('hr'),
+      h(
+        'button.btn.layers-offline',
+        {
+          type: 'button',
+          onclick: () => {
+            toggleLayers(false);
+            options.onOffline();
+          },
+        },
+        icon('cloud-download', 'icon-sm'),
+        'מפות אופליין',
+      ),
     );
   }
 
@@ -655,7 +663,11 @@ export function createMap(options) {
     selectionLayer.clearLayers();
   }
 
-  function setSelecting(on) {
+  /** While choosing an area to download for offline use: where the chosen area goes (else the image export). */
+  let onArea = null;
+
+  function setSelecting(on, areaCallback = null) {
+    onArea = on ? areaCallback : null;
     if (on && measuring) setMeasuring(false);
     if (on) routeTool.stop();
     if (on && pinning) setPinning(false);
@@ -664,7 +676,7 @@ export function createMap(options) {
     corner = null;
     clearSelection();
     mapEl.classList.toggle('is-selecting', on);
-    area.querySelector('[data-map="snapshot"]').setAttribute('aria-pressed', String(on));
+    area.querySelector('[data-map="snapshot"]').setAttribute('aria-pressed', String(on && !onArea));
     on ? map.dragging.disable() : map.dragging.enable();
     if (!on) {
       showReadout(null);
@@ -676,7 +688,11 @@ export function createMap(options) {
       h(
         'div',
         null,
-        h('div', { text: 'גרור מלבן על המפה, או הקש על שתי פינות' }),
+        h('div', {
+          text: onArea
+            ? 'סמן את האזור להורדה: גרור מלבן על המפה, או הקש על שתי פינות'
+            : 'גרור מלבן על המפה, או הקש על שתי פינות',
+        }),
         h(
           'div.readout-actions',
           null,
@@ -700,9 +716,10 @@ export function createMap(options) {
 
   function finishSelection(bounds) {
     const zoom = map.getZoom();
+    const target = onArea || options.onSnapshot;
     setSelecting(false);
     L.rectangle(bounds, selectionStyle()).addTo(selectionLayer);
-    options.onSnapshot?.(
+    target?.(
       { south: bounds.getSouth(), west: bounds.getWest(), north: bounds.getNorth(), east: bounds.getEast() },
       zoom,
     );
@@ -866,7 +883,7 @@ export function createMap(options) {
       if (selecting) setSelecting(false);
       setMeasuring(!measuring);
     }
-    if (action === 'snapshot') setSelecting(!selecting);
+    if (action === 'snapshot') setSelecting(!selecting || !!onArea);
     if (action === 'draw') routeTool.isDrawing() ? routeTool.stop() : routeTool.start();
     if (action === 'pin') setPinning(!pinning);
     if (action === 'record') options.onRecord();
@@ -926,6 +943,38 @@ export function createMap(options) {
     /** Re-renders what depends on the coordinate format (the pin readout). */
     refreshFormat: renderPin,
     clearSelection,
+    /**
+     * Lets the user mark an area on the map (drag or two corners), as for the image export.
+     * @param {(bounds: {south: number, west: number, north: number, east: number}, zoom: number) => void} done
+     */
+    selectArea(done) {
+      setSelecting(true, done);
+    },
+    /** Frames an area and outlines it, until the next selection or clearSelection. */
+    showArea(b) {
+      clearSelection();
+      const bounds = L.latLngBounds([b.south, b.west], [b.north, b.east]);
+      L.rectangle(bounds, selectionStyle()).addTo(selectionLayer);
+      map.fitBounds(bounds, {
+        paddingTopLeft: [insets.left + 40, insets.top + 40],
+        paddingBottomRight: [insets.right + 40, insets.bottom + 40],
+      });
+    },
+    /** The base map on screen and the overlays turned on, for downloading an area. */
+    shownSources() {
+      return { base: baseSource, overlays: [...overlayLayers.keys()].map(getOverlay).filter(Boolean) };
+    },
+    /** Switches the base map, as the layers menu does. */
+    setBase(id) {
+      setBase(id);
+      options.onSettings({ base: id });
+    },
+    /** Redraws the tiles, e.g. after kept tiles were deleted or loaded. */
+    redrawTiles() {
+      baseLayer?.redraw();
+      fallbackLayer?.redraw();
+      for (const layer of overlayLayers.values()) layer.redraw();
+    },
     setRoutes: (routes) => routeTool.setRoutes(routes),
     /** The Leaflet map, for the navigation layer. */
     leaflet: map,

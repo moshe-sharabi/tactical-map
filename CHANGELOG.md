@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.7.0]
+
+### Added
+
+- Offline maps, from the layers menu or the main menu. Download an area: mark it on the map, name it, and pick
+  the detail by tile count and estimated size; the base map and the overlays turned on are saved, from zoom 6 to
+  the chosen zoom. A chip on the map shows the progress and stops it; a stopped download is finished later, and
+  a saved area can be downloaded again to update it.
+- Without a connection the map shows saved tiles, enlarging the deepest one kept past an area's detail, and a
+  chip says the device is offline. The map image uses saved tiles too.
+- Save an area to a ZIP file and load it back, on this device or another (also by "open file" or by dropping it).
+- Maps seen on the map are kept on the device, up to 1 GB by default (250 MB to 5 GB, or off), oldest out first.
+
 ## [3.6.1]
 
 ### Changed

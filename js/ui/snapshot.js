@@ -4,6 +4,8 @@
  * The colors are fixed (not the app theme): the image is a document that outlives the screen.
  */
 import { retriesFor, tileUrl } from '../core/layers.js';
+import { tileKey } from '../core/offline.js';
+import { getTile } from './tile-store.js';
 import { TILE_SIZE, gridLines, metersPerPixel, niceLength, planSnapshot, toImage } from '../core/snapshot.js';
 import { formatDistance } from '../geo/measure.js';
 import { arrowsAlong, routeColor, routeLength } from '../core/route.js';
@@ -42,8 +44,14 @@ async function fetchTile(url, signal) {
   return createImageBitmap(await res.blob());
 }
 
-/** One tile, retried on the source's other subdomains: a single busy server should not leave a hole. */
+/**
+ * One tile: a kept one (downloaded area or seen on the map) when there is, so the image also works
+ * offline; else from the network, retried on the source's other subdomains: a single busy server
+ * should not leave a hole.
+ */
 async function loadTile(source, t, z, signal) {
+  const kept = await getTile(tileKey(source.id, z, t.x, t.y));
+  if (kept) return createImageBitmap(kept);
   let lastError;
   for (let attempt = 0; attempt <= retriesFor(source); attempt++) {
     try {

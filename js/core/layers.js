@@ -56,6 +56,8 @@ function govmap(id, name, path, ext, fields) {
  * @property {string} [note]        short hint shown in the menu
  * @property {[number, number]} [bytesPerPixel] exported file size per pixel, open country to dense city;
  *   measured on renders of each source (defaults below)
+ * @property {boolean} [noBulk]     a volunteer-run server whose terms forbid downloading areas in advance:
+ *   tiles seen on the map are kept, but no area is downloaded from it
  */
 
 /** Measured on exports: JPEG imagery 0.3-0.6 bytes per pixel; PNG maps vary more with detail. */
@@ -139,6 +141,7 @@ export const BASE_SOURCES = [
     subdomains: 'abc',
     maxNativeZoom: 17,
     bytesPerPixel: [0.8, 1.7],
+    noBulk: true,
     attribution: '© OpenStreetMap, SRTM · © OpenTopoMap (CC-BY-SA)',
     note: 'קווי גובה, כל העולם',
   },
@@ -207,6 +210,7 @@ export const BASE_SOURCES = [
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     maxNativeZoom: 19,
     bytesPerPixel: [0.3, 1.5],
+    noBulk: true,
     attribution: '© OpenStreetMap',
     note: 'שבילים ודרכי עפר',
   },
@@ -299,6 +303,7 @@ export const OVERLAY_SOURCES = [
     url: 'https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png',
     maxNativeZoom: 18,
     minZoom: 5,
+    noBulk: true,
     attribution: WAYMARKED,
   },
   {
@@ -310,6 +315,7 @@ export const OVERLAY_SOURCES = [
     url: 'https://tile.waymarkedtrails.org/mtb/{z}/{x}/{y}.png',
     maxNativeZoom: 18,
     minZoom: 5,
+    noBulk: true,
     attribution: WAYMARKED,
   },
   {
@@ -321,6 +327,7 @@ export const OVERLAY_SOURCES = [
     url: 'https://tile.waymarkedtrails.org/cycling/{z}/{x}/{y}.png',
     maxNativeZoom: 18,
     minZoom: 5,
+    noBulk: true,
     attribution: WAYMARKED,
   },
   {

@@ -1228,11 +1228,20 @@ a.btn-text { white-space: normal; overflow-wrap: anywhere; }
 .route-delete:hover { color: var(--danger); }
 
 /* ---------- Track recording: a chip under the top bar, on the side away from the map tools ---------- */
-.rec-chip {
+/* Chips on the map for what runs in the background: recording, offline download. */
+.map-chips {
   position: absolute;
   z-index: 650;
   top: calc(var(--float-top) + var(--bar-h));
   inset-inline-start: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.rec-chip {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1248,5 +1257,57 @@ a.btn-text { white-space: normal; overflow-wrap: anywhere; }
 .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #dc2626; animation: rec-blink 1.6s ease-in-out infinite; }
 .rec-distance { font: 600 var(--fs-sm) / 1 var(--font-mono); }
 .rec-stop { color: #dc2626; }
+.dl-chip { position: relative; overflow: hidden; }
+.dl-chip::after {
+  content: '';
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  width: calc(var(--progress, 0) * 100%);
+  height: 3px;
+  background: var(--signal);
+  transition: width 0.3s;
+}
+.dl-percent { font: 600 var(--fs-sm) / 1 var(--font-mono); min-width: 3.5ch; }
+
+/* Offline maps sheet */
+.offline-list { margin: 0 -20px; padding: 0; list-style: none; border-block: 1px solid var(--line); }
+.offline-pack { display: flex; align-items: center; gap: 2px; padding-inline: 8px 12px; }
+.offline-pack + .offline-pack { border-top: 1px solid var(--line); }
+.offline-name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.offline-name:hover { background: var(--surface-2); }
+.offline-name strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offline-name small { font-size: var(--fs-xs); color: var(--ink-2); }
+.offline-partial { color: var(--warn, #b45309) !important; }
+.offline-seen { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.offline-seen select,
+.field input {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.offline-usage { margin-top: 4px !important; }
+.offline-usage .btn-text { margin-inline-start: 4px; }
+.field { display: grid; gap: 4px; margin-top: 8px; font-size: var(--fs-sm); }
+.field span { font-size: var(--fs-xs); color: var(--ink-2); }
+.layers-panel .layers-offline { display: flex; gap: 8px; width: calc(100% - 20px); margin: 4px 10px; justify-content: center; }
+.offline-chip { padding-inline: 10px 12px; min-height: 32px; color: var(--ink-2); font-size: var(--fs-xs); }
 @keyframes rec-blink { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
