@@ -481,6 +481,10 @@ button { cursor: pointer; }
   cursor: grabbing;
 }
 .is-sorting { user-select: none; }
+.route-handle { width: 32px; height: 36px; margin: -8px -6px; flex: none; color: var(--ink-2); cursor: grab; touch-action: none; }
+.route { position: relative; background: var(--surface); }
+.is-sorting > .route { transition: transform 0.15s ease; }
+.is-sorting > .route.is-lifted { z-index: 2; transition: none; box-shadow: 0 8px 24px rgb(0 0 0 / 0.22); cursor: grabbing; }
 
 /* Expanded details */
 .point-details { padding-block: 4px 16px; padding-inline: 16px 76px; }
@@ -1222,3 +1226,27 @@ a.btn-text { white-space: normal; overflow-wrap: anywhere; }
 .route-action:active { background: var(--line); }
 .route-delete { flex: none; margin-block: -10px; margin-inline: auto 0; color: var(--ink-2); }
 .route-delete:hover { color: var(--danger); }
+
+/* ---------- Track recording: a chip under the top bar, on the side away from the map tools ---------- */
+.rec-chip {
+  position: absolute;
+  z-index: 650;
+  top: calc(var(--float-top) + var(--bar-h));
+  inset-inline-start: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 2px;
+  padding-inline: 12px 2px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-sm);
+}
+.rec-chip[hidden] { display: none; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #dc2626; animation: rec-blink 1.6s ease-in-out infinite; }
+.rec-distance { font: 600 var(--fs-sm) / 1 var(--font-mono); }
+.rec-stop { color: #dc2626; }
+@keyframes rec-blink { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }

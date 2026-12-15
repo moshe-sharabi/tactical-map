@@ -266,10 +266,12 @@ export function openMenuSheet(ctx) {
         h(
           'button',
           { type: 'button', onclick: ctx.onRecord },
-          icon('circle-dot'),
-          h('span', { text: 'הקלטת מסלול' }),
+          icon(ctx.recording ? 'square' : 'circle-dot'),
+          h('span', { text: ctx.recording ? 'עצור הקלטה' : 'הקלטת מסלול' }),
           h('span'),
-          h('span.sub', { text: 'עוקב אחרי המיקום ושומר את הדרך כציר' }),
+          h('span.sub', {
+            text: ctx.recording ? 'הדרך נשמרת כציר' : 'שומר את הדרך שהלכת כציר, עם ניווט או בלעדיו',
+          }),
         ),
       ),
       h(

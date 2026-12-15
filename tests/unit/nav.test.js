@@ -250,3 +250,24 @@ test('routes that continue one another are chained, nearest first, each once', (
   // Starting from the far end of a two-way route walks it backwards.
   assert.equal(chainRoutes(first, [first], at(510))[0].coords[0], first.coords[1]);
 });
+
+test('when two routes continue one, the list order picks the next', () => {
+  const r = (id, pts) => ({ id, coords: pts.map((p) => [p.lat, p.lon]), directed: true });
+  const first = r('a', [at(0), at(500)]);
+  const near = r('near', [at(505), at(900)]); // 5 m on
+  const far = r('far', [at(540), at(500, 400)]); // 40 m on
+  // Down the list, the next one wins even if it starts further away.
+  assert.deepEqual(
+    chainRoutes(first, [first, far, near], null).map((c) => c.route.id),
+    ['a', 'far'],
+  );
+  assert.deepEqual(
+    chainRoutes(first, [first, near, far], null).map((c) => c.route.id),
+    ['a', 'near'],
+  );
+  // Nothing continues it further down the list: the nearest above it.
+  assert.deepEqual(
+    chainRoutes(first, [far, near, first], null).map((c) => c.route.id),
+    ['a', 'near'],
+  );
+});

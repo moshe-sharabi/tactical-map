@@ -1,14 +1,14 @@
 /**
- * Navigation on the map: to a point, along a route, or just following and recording the way walked.
+ * Navigation on the map: to a point, or along a route and the routes that continue it.
  * Owns the location watch, the compass listener and the screen wake lock while it runs, and a panel
  * at the top of the screen with the distance, an arrow to the target and where the heading comes from.
+ * Track recording is separate (recorder.js); the panel only has a button for it.
  */
 import {
   arrivalRadius,
   createHeadingTracker,
   chainRoutes,
   createRouteFollower,
-  createTrackRecorder,
   eta,
   formatDuration,
   formatSpeed,
@@ -22,8 +22,6 @@ import { formatDistance, inverse } from '../geo/measure.js';
 import { h, icon } from './dom.js';
 
 /* global L */
-
-const TRACK_KEY = 'tm.track';
 
 /** What the heading line says, and whether it is a warning. */
 const HEADING_TEXT = {
@@ -73,7 +71,7 @@ const MODES = /** @type {const} */ ([
  * @param {(message: string) => void} o.notify
  * @param {(active: boolean) => void} o.onActive  the panel shows or hides
  * @param {(me: {lat: number, lon: number, accuracy: number}|null) => void} o.onLocate
- * @param {(coords: Array<[number, number]>) => void} o.onTrack  a recorded track to keep as a route
+ * @param {{ active: boolean, length: number, toggle: () => void }} o.recorder  the track recorder
  * @param {() => 'auto'|'compass'|'gps'} o.headingMode  the saved heading source
  * @param {(mode: 'auto'|'compass'|'gps') => void} o.onHeadingMode
  */
@@ -211,13 +209,6 @@ export function createNavigator(o) {
     } else if (s.target) {
       const d = inverse(fix, s.target).distance;
       if (d < arrivalRadius(fix.accuracy) && !s.arrived) arrive(s);
-    }
-    if (s.recorder?.add(fix)) {
-      try {
-        localStorage.setItem(TRACK_KEY, JSON.stringify(s.recorder.coords));
-      } catch {
-        // Storage full: the track is still in memory.
-      }
     }
     if (s.follow && !s.zooming) o.centerOn(L.latLng(fix.lat, fix.lon), Math.max(o.leaflet.getZoom(), 16));
     schedule();
@@ -365,9 +356,10 @@ export function createNavigator(o) {
     q('[data-nav="compass"]').hidden = heading.compass !== 'needs-permission';
 
     const rec = q('[data-nav="record"]');
-    rec.setAttribute('aria-pressed', String(!!s.recorder));
-    rec.querySelector('span').textContent = s.recorder ? formatDistance(s.recorder.length) : '';
-    rec.title = t(s.recorder ? 'עצור הקלטה (נשמר כציר)' : 'הקלט מסלול');
+    const recording = o.recorder.active;
+    rec.setAttribute('aria-pressed', String(recording));
+    rec.querySelector('span').textContent = recording ? formatDistance(o.recorder.length) : '';
+    rec.title = t(recording ? 'עצור הקלטה (נשמר כציר)' : 'הקלט מסלול');
     rec.setAttribute('aria-label', rec.title);
     q('[data-nav="follow"]').setAttribute('aria-pressed', String(s.follow));
   }
@@ -431,7 +423,7 @@ export function createNavigator(o) {
       }
       const key = target.closest('[data-nav]')?.getAttribute('data-nav');
       if (key === 'stop') return stop();
-      if (key === 'record') toggleRecording(s);
+      if (key === 'record') o.recorder.toggle();
       if (key === 'follow') {
         s.follow = !s.follow;
         if (s.follow && s.me) o.centerOn(L.latLng(s.me.lat, s.me.lon), Math.max(o.leaflet.getZoom(), 16));
@@ -441,28 +433,10 @@ export function createNavigator(o) {
     };
   }
 
-  /* ------------------------------ recording ----------------------------- */
-  function toggleRecording(s) {
-    if (s.recorder) finishRecording(s);
-    else {
-      s.recorder = createTrackRecorder();
-      if (s.me) s.recorder.add(s.me);
-      o.notify('ההקלטה התחילה. היא נשמרת כציר כשתעצור.');
-    }
-  }
-
-  function finishRecording(s) {
-    const coords = s.recorder.coords;
-    s.recorder = null;
-    localStorage.removeItem(TRACK_KEY);
-    if (coords.length >= 2) o.onTrack(coords);
-    else o.notify('לא הוקלט מסלול (לא זזת מספיק)');
-  }
-
   /* -------------------------------- public ------------------------------ */
   /**
    * @param {{ title: string, goalName?: string, target?: {lat: number, lon: number}|null,
-   *   chain?: Array<{ route: any, coords: Array<[number, number]> }>, record?: boolean }} what
+   *   chain?: Array<{ route: any, coords: Array<[number, number]> }> }} what
    */
   function start(what) {
     if (session) stop();
@@ -482,7 +456,6 @@ export function createNavigator(o) {
       arrived: false,
       follow: true,
       zooming: false,
-      recorder: null,
       signal: '',
       lock: null,
       gotCompass: false,
@@ -517,7 +490,6 @@ export function createNavigator(o) {
       map.off('dragstart', onDrag).off('zoomstart', onZoomStart).off('zoomend', onZoomEnd);
       map.removeLayer(s.mapLayers.group);
     });
-    if (what.record) toggleRecording(s);
     o.panel.hidden = false;
     o.onActive(true);
     render();
@@ -526,7 +498,6 @@ export function createNavigator(o) {
   function stop() {
     const s = session;
     if (!s) return;
-    if (s.recorder) finishRecording(s);
     session = null;
     for (const fn of s.cleanup) fn();
     o.panel.hidden = true;
@@ -563,24 +534,11 @@ export function createNavigator(o) {
       if (chain.length > 1)
         o.notify(t('{n} צירים ברצף: {list}', { n: chain.length, list: chain.map((c) => c.route.name).join(t(' ← ')) }));
     },
-    /** Following and recording, with no target. */
-    record() {
-      start({ title: 'הקלטת מסלול', record: true });
-    },
     stop,
+    /** Draws the panel again (the recording state changed). */
+    refresh: () => render(),
     get active() {
       return !!session;
     },
   };
-}
-
-/** A track left behind by a page that was closed while recording, if any; it is removed. */
-export function takeLeftoverTrack() {
-  try {
-    const coords = JSON.parse(localStorage.getItem(TRACK_KEY) || 'null');
-    localStorage.removeItem(TRACK_KEY);
-    return Array.isArray(coords) && coords.length >= 2 ? coords : null;
-  } catch {
-    return null;
-  }
 }

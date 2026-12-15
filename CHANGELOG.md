@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.6.0]
+
+### Added
+
+- Reorder routes by dragging their handle, as for points. When several routes continue the one being
+  navigated, the next one down the list is taken (else the nearest), so the list's order sets the way on.
+
+### Changed
+
+- Track recording runs on its own, with or without navigation: start it from the menu (or the navigation
+  panel), and a chip on the map shows the distance and stops it. The way is drawn on the map as it grows.
+  Stopping navigation no longer stops a recording.
+
 ## [3.5.0]
 
 ### Changed
