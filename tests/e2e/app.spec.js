@@ -1021,8 +1021,13 @@ test('navigate a route: GPS heading when the compass is wrong, off-route alarm, 
   await expect(navPanel(page).locator('.nav-off')).toHaveText('מחוץ לציר: 80 מ׳ ימינה ממנו');
   await expect(page.locator('#toast')).toContainText('סטית מהציר');
 
-  // Stopping keeps the recorded way as a directed route.
+  // Recording is apart from navigation: it goes on after navigation stops, and its own stop keeps
+  // the recorded way as a directed route.
   await navPanel(page).getByRole('button', { name: 'עצור ניווט' }).click();
+  await expect(navPanel(page)).toBeHidden();
+  await expect(page.locator('#recChip')).toBeVisible();
+  await page.locator('#recChip').getByRole('button', { name: 'עצור הקלטה (נשמר כציר)' }).click();
+  await expect(page.locator('#recChip')).toBeHidden();
   await expect(page.locator('#toast')).toContainText('נשמר בצירים');
   await showList(page);
   await expect(page.locator('li.route .route-name')).toHaveText(['דרך', /^מסלול \d\d:\d\d$/]);
@@ -1193,4 +1198,63 @@ test('sharing only a route shows no empty points group', async ({ page }) => {
   await page.locator('[data-action="share"]').first().click();
   await expect(page.locator('#sheet')).toContainText('ישותפו ציר אחד');
   await expect(page.locator('#sheetBody')).not.toContainText('null');
+});
+
+test('record a track from the menu, without navigating', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(offset(0));
+  await page.locator('[data-action="menu"]').first().click();
+  await page.getByRole('button', { name: /הקלטת מסלול/ }).click();
+  await expect(page.locator('#recChip')).toBeVisible();
+  await expect(navPanel(page)).toBeHidden();
+  await expect(page.locator('.searchbar')).toBeVisible();
+  await walkNorth(page, context, 10, 120);
+  await expect(page.locator('#recChip .rec-distance')).toHaveText(/^1[12]\d מ׳$/);
+  // Saved as it grows, for a page closed mid-way.
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tm.track')).length)).toBeGreaterThan(1);
+
+  // The menu now stops it.
+  await page.locator('[data-action="menu"]').first().click();
+  await page
+    .locator('#sheet')
+    .getByRole('button', { name: /עצור הקלטה/ })
+    .click();
+  await expect(page.locator('#recChip')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('נשמר בצירים');
+  await showList(page);
+  await expect(page.locator('li.route .route-name')).toHaveText([/^מסלול \d\d:\d\d$/]);
+  expect(await page.evaluate(() => localStorage.getItem('tm.track'))).toBeNull();
+});
+
+test('reorder routes by dragging the handle', async ({ page }) => {
+  const route = (name, line) => encodeURIComponent(name) + '~' + encodeURIComponent(line) + '!2';
+  await page.goto(
+    '/#r=' +
+      [route('א', '_p~iF~ps|U_ulLnnqC'), route('ב', '_p~iF~ps|U_ulLnnqD'), route('ג', '_p~iF~ps|U_ulLnnqE')].join(
+        '&r=',
+      ),
+  );
+  await showList(page);
+  const routeNames = page.locator('li.route .route-name');
+  await expect(routeNames).toHaveText(['א', 'ב', 'ג']);
+  await page.locator('#drawerGrip').focus();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.waitForTimeout(400);
+  const handle = await page.locator('li.route').nth(2).locator('.route-handle').boundingBox();
+  const target = await page.locator('li.route').nth(0).boundingBox();
+  const sx = handle.x + handle.width / 2;
+  const sy = handle.y + handle.height / 2;
+  const ty = target.y + 4;
+  if (isMobile(page)) {
+    const path = Array.from({ length: 12 }, (_, i) => [sx, sy + ((ty - sy) * i) / 11]);
+    await touchDrag(page, { x: 0, y: 0, width: 1, height: 1 }, path);
+  } else {
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx, ty, { steps: 12 });
+    await page.mouse.up();
+  }
+  await expect(routeNames).toHaveText(['ג', 'א', 'ב']);
+  await expect(page.locator('#toast')).toContainText('עבר למקום 1');
 });

@@ -33,7 +33,8 @@ import { $, coord, h, icon } from './ui/dom.js';
 import { copyText, download, toast } from './ui/feedback.js';
 import { createDrawer } from './ui/drawer.js';
 import { createMap } from './ui/map.js';
-import { createNavigator, takeLeftoverTrack } from './ui/nav.js';
+import { createNavigator } from './ui/nav.js';
+import { createRecorder, takeLeftoverTrack } from './ui/recorder.js';
 import { makeSortable } from './ui/reorder.js';
 import { openSnapshotSheet } from './ui/snapshot-sheet.js';
 import {
@@ -80,6 +81,8 @@ let map = null;
 let drawer = null;
 /** @type {ReturnType<typeof createNavigator>|null} */
 let nav = null;
+/** @type {ReturnType<typeof createRecorder>|null} */
+let recorder = null;
 
 /* ================================== theme ================================= */
 
@@ -678,6 +681,13 @@ function routeItem(r) {
     h(
       'div.route-row',
       null,
+      state.routes.length > 1
+        ? h(
+            'button.btn.btn-quiet.btn-icon.route-handle',
+            { type: 'button', 'aria-label': 'גרור לשינוי סדר', title: 'גרור לשינוי סדר' },
+            icon('grip-vertical'),
+          )
+        : null,
       // The colour mark is the colour button: a tap opens the colours under the name.
       h(
         'button.route-swatch-btn',
@@ -1102,9 +1112,10 @@ const ACTIONS = {
       onImport: () => $('fileInput').click(),
       onHistory: () => ACTIONS.history(),
       onClear: confirmClear,
+      recording: !!recorder?.active,
       onRecord: () => {
         closeSheet();
-        startNav(() => nav?.record());
+        recorder?.toggle();
       },
       onHelp: openHelpSheet,
     }),
@@ -1178,6 +1189,13 @@ function initNav() {
   if (!map) return;
   const app = $('app');
   const panel = $('navPanel');
+  recorder = createRecorder({
+    leaflet: map.leaflet,
+    chip: $('recChip'),
+    notify: toast,
+    onTrack: (coords) => keepTrack(coords),
+    onChange: () => nav?.refresh(),
+  });
   nav = createNavigator({
     leaflet: map.leaflet,
     centerOn: map.centerOn,
@@ -1192,7 +1210,7 @@ function initNav() {
       state.me = me;
       if (state.expanded) renderPoints();
     },
-    onTrack: (coords) => keepTrack(coords),
+    recorder,
     headingMode: () => settings.navHeading,
     onHeadingMode: (mode) => updateSettings({ navHeading: mode }),
   });
@@ -1234,6 +1252,16 @@ function initDrawer() {
 }
 
 /** Moves a point in the list (positions are 0-based). */
+/** Moves a route in the list. Navigation goes on along the list's order (see chainRoutes). */
+function moveRoute(from, to) {
+  if (from === to) return;
+  const routes = state.routes.slice();
+  const [moved] = routes.splice(from, 1);
+  routes.splice(to, 0, moved);
+  setRoutes(routes);
+  toast(t('"{name}" עבר למקום {n}', { name: moved.name, n: to + 1 }));
+}
+
 function movePoint(from, to) {
   if (from === to) return;
   const moved = state.points[from];
@@ -1331,6 +1359,11 @@ function init() {
     handle: '.point-handle',
     scroller: $('drawerBody'),
     onMove: (from, to) => movePoint(from, to),
+  });
+  makeSortable($('pointsView'), {
+    handle: '.route-handle',
+    scroller: $('drawerBody'),
+    onMove: (from, to) => moveRoute(from, to),
   });
 
   const fileInput = /** @type {HTMLInputElement} */ ($('fileInput'));

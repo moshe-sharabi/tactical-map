@@ -55,9 +55,12 @@ requests are map tiles and, when a point is expanded, its elevation.
   direction included) and the map image.
 - **Navigation** to a point or along a route: distance, an arrow to the target, bearing, time and speed; the
   next vertex and an off-route alarm along a route. The heading is the compass (true north), and the GPS course
-  while moving when the compass is missing, not permitted or wrong; the panel shows which one is used. Record the
-  way walked as a route. Routes that continue one another are navigated in a row, and the heading source can
-  also be chosen by hand. The screen stays on. Works while the page is open in front (browsers stop location in
+  while moving when the compass is missing, not permitted or wrong; the panel shows which one is used. Routes that
+  continue one another are navigated in a row; when several continue one, the list's order (drag a route's
+  handle) picks the next. The heading source can also be chosen by hand.
+- **Track recording,** apart from navigation (from the menu or the navigation panel): a chip on the map shows
+  the distance and stops it, the way is drawn as it grows, and it is kept as a route. A page closed while
+  recording leaves the track for the next visit. The screen stays on. Works while the page is open in front (browsers stop location in
   the background).
 - **Map image:** mark a rectangle (drag, or tap two corners), or frame the current view or the points, then
   download or share a JPEG/PNG at a chosen quality, with an estimated file size for each. The image has the
@@ -132,7 +135,7 @@ when a Hebrew string in the code or in `index.html` has no English entry, or an 
 index.html                 page markup
 css/app.css                styles and design tokens (see docs/DESIGN.md)
 js/app.js                  controller: state, rendering, actions
-js/ui/                     DOM code: map, route drawing, navigation, map image, sheets, storage, feedback, DOM helpers
+js/ui/                     DOM code: map, route drawing, navigation, track recording, map image, sheets, storage, feedback, DOM helpers
 js/core/                   DOM-free logic, unit tested
   parse.js                 finds coordinates in text and names them
   links.js                 reads map links
@@ -143,7 +146,7 @@ js/core/                   DOM-free logic, unit tested
   io.js                    import and export (KML, GPX, GeoJSON, CSV, .pr)
   share.js                 share links
   route.js                 drawn routes: legs, freehand simplification, link encoding
-  nav.js                   navigation: heading from compass and GPS, route progress, track recording
+  nav.js                   navigation: heading from compass and GPS, route progress and chaining, track recorder
   worker.js                the Cloudflare Worker's address, short link resolving
 js/i18n/                   interface language: i18n.js (t, plural, joinAnd) and en.js, the English dictionary
 js/geo/                    geodesy: transverse Mercator, UTM, ITM, MGRS, DMS, geohash, distances

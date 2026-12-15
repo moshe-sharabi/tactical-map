@@ -354,7 +354,9 @@ export const CHAIN_GAP_M = 60;
 
 /**
  * The routes to walk one after another: the first, then each route that starts where the previous one
- * ends (a two-way route may be walked from either end), nearest first, each route once.
+ * ends (a two-way route may be walked from either end), each route once. When several continue it, the
+ * list's order decides: the next one down the list after the current route, else the nearest.
+ * So the user orders the list to say which way to go on.
  * @param {{ id: string, coords: Array<[number, number]>, directed?: boolean }} first
  * @param {Array<{ id: string, coords: Array<[number, number]>, directed?: boolean }>} routes
  * @param {{ lat: number, lon: number }|null} pos  where the user is (which end of the first to start from)
@@ -366,13 +368,18 @@ export function chainRoutes(first, routes, pos, gap = CHAIN_GAP_M) {
   for (;;) {
     const last = chain[chain.length - 1].coords;
     const end = { lat: last[last.length - 1][0], lon: last[last.length - 1][1] };
+    const here = routes.findIndex((r) => r.id === chain[chain.length - 1].route.id);
+    // Rank: routes further down the list first, by their place; the others after, by distance.
+    const rank = (i, d) => (i > here ? i : routes.length + d);
     let best = null;
-    for (const r of routes) {
-      if (used.has(r.id) || r.coords.length < 2) continue;
+    routes.forEach((r, i) => {
+      if (used.has(r.id) || r.coords.length < 2) return;
       const ends = [[distanceTo(end, r.coords[0]), r.coords]];
       if (!r.directed) ends.push([distanceTo(end, r.coords[r.coords.length - 1]), r.coords.slice().reverse()]);
-      for (const [d, coords] of ends) if (d <= gap && (!best || d < best.d)) best = { d, route: r, coords };
-    }
+      for (const [d, coords] of ends)
+        if (d <= gap && (!best || rank(i, d) < best.rank || (rank(i, d) === best.rank && d < best.d)))
+          best = { d, rank: rank(i, d), route: r, coords };
+    });
     if (!best) return chain;
     used.add(best.route.id);
     chain.push({ route: best.route, coords: best.coords });
