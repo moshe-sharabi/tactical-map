@@ -58,7 +58,7 @@ requests are map tiles and, when a point is expanded, its elevation.
   while moving when the compass is missing, not permitted or wrong; the panel shows which one is used. Routes that
   continue one another are navigated in a row; when several continue one, the list's order (drag a route's
   handle) picks the next. The heading source can also be chosen by hand.
-- **Track recording,** apart from navigation (from the menu or the navigation panel): a chip on the map shows
+- **Track recording,** apart from navigation (from the record button among the map tools, or the navigation panel): a chip on the map shows
   the distance and stops it, the way is drawn as it grows, and it is kept as a route. A page closed while
   recording leaves the track for the next visit. The screen stays on. Works while the page is open in front (browsers stop location in
   the background).

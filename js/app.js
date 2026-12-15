@@ -1112,11 +1112,6 @@ const ACTIONS = {
       onImport: () => $('fileInput').click(),
       onHistory: () => ACTIONS.history(),
       onClear: confirmClear,
-      recording: !!recorder?.active,
-      onRecord: () => {
-        closeSheet();
-        recorder?.toggle();
-      },
       onHelp: openHelpSheet,
     }),
   closeSheet,
@@ -1165,6 +1160,7 @@ function initMap() {
         onClose: () => map.clearSelection(),
       });
     },
+    onRecord: () => recorder?.toggle(),
     onAdd: (lat, lon) => {
       const [added] = addExtra([{ name: t('נקודה {n}', { n: state.points.length + 1 }), lat, lon }], 'map');
       state.selected = added.key;
@@ -1194,7 +1190,10 @@ function initNav() {
     chip: $('recChip'),
     notify: toast,
     onTrack: (coords) => keepTrack(coords),
-    onChange: () => nav?.refresh(),
+    onChange: (on) => {
+      document.querySelector('[data-map="record"]')?.setAttribute('aria-pressed', String(on));
+      nav?.refresh();
+    },
   });
   nav = createNavigator({
     leaflet: map.leaflet,
