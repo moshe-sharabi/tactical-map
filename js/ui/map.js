@@ -92,6 +92,7 @@ function bearingText(deg, unit) {
  * @param {(key: string) => void} options.onSelect
  * @param {(key: string, lat: number, lon: number) => void} options.onMove
  * @param {(lat: number, lon: number) => void} options.onAdd
+ * @param {() => void} options.onRecord  the record button: start or stop recording the way walked
  * @param {(pos: {lat: number, lon: number, accuracy: number} | null) => void} options.onLocate
  * @param {(message: string) => void} options.notify
  * @param {Array<{name: string, color?: string, coordinates: Array<[number, number]>}>} options.allPolygons
@@ -868,6 +869,7 @@ export function createMap(options) {
     if (action === 'snapshot') setSelecting(!selecting);
     if (action === 'draw') routeTool.isDrawing() ? routeTool.stop() : routeTool.start();
     if (action === 'pin') setPinning(!pinning);
+    if (action === 'record') options.onRecord();
     if (action === 'layers') toggleLayers();
     if (action === 'fullscreen') toggleFullscreen();
   });

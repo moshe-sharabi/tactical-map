@@ -1200,12 +1200,13 @@ test('sharing only a route shows no empty points group', async ({ page }) => {
   await expect(page.locator('#sheetBody')).not.toContainText('null');
 });
 
-test('record a track from the menu, without navigating', async ({ page, context }) => {
+test('record a track from the map tools, without navigating', async ({ page, context }) => {
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation(offset(0));
-  await page.locator('[data-action="menu"]').first().click();
-  await page.getByRole('button', { name: /הקלטת מסלול/ }).click();
+  const record = page.locator('[data-map="record"]');
+  await record.click();
   await expect(page.locator('#recChip')).toBeVisible();
+  await expect(record).toHaveAttribute('aria-pressed', 'true');
   await expect(navPanel(page)).toBeHidden();
   await expect(page.locator('.searchbar')).toBeVisible();
   await walkNorth(page, context, 10, 120);
@@ -1213,13 +1214,10 @@ test('record a track from the menu, without navigating', async ({ page, context 
   // Saved as it grows, for a page closed mid-way.
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tm.track')).length)).toBeGreaterThan(1);
 
-  // The menu now stops it.
-  await page.locator('[data-action="menu"]').first().click();
-  await page
-    .locator('#sheet')
-    .getByRole('button', { name: /עצור הקלטה/ })
-    .click();
+  // The same button stops it.
+  await record.click();
   await expect(page.locator('#recChip')).toBeHidden();
+  await expect(record).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#toast')).toContainText('נשמר בצירים');
   await showList(page);
   await expect(page.locator('li.route .route-name')).toHaveText([/^מסלול \d\d:\d\d$/]);

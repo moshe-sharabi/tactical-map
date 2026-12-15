@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.6.1]
+
+### Changed
+
+- Track recording starts and stops from its own button among the map tools (beside drawing), not from the
+  menu. The button shows when a recording is on.
+
 ## [3.6.0]
 
 ### Added

@@ -265,20 +265,6 @@ export function openMenuSheet(ctx) {
         null,
         h(
           'button',
-          { type: 'button', onclick: ctx.onRecord },
-          icon(ctx.recording ? 'square' : 'circle-dot'),
-          h('span', { text: ctx.recording ? 'עצור הקלטה' : 'הקלטת מסלול' }),
-          h('span'),
-          h('span.sub', {
-            text: ctx.recording ? 'הדרך נשמרת כציר' : 'שומר את הדרך שהלכת כציר, עם ניווט או בלעדיו',
-          }),
-        ),
-      ),
-      h(
-        'li',
-        null,
-        h(
-          'button',
           { type: 'button', onclick: ctx.onClear },
           icon('trash-2'),
           h('span', { text: 'נקה מסך' }),
