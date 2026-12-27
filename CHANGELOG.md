@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.8.0]
+
+### Added
+
+- Turn the map: twist with two fingers, drag the new compass button around, or Alt and drag with a mouse (arrow
+  keys on the compass turn it by 15°). The compass shows north and the direction at the top; pressing it goes
+  back to north. Point numbers, labels and grid values stay upright, and every map tool works on a turned map.
+- Navigation can keep the heading at the top of the map ("כיוון ההתקדמות למעלה"); the choice is remembered.
+
+### Changed
+
+- Showing a route from the list frames it in the part of the map that the drawer and the search bar leave free.
+
 ## [3.7.0]
 
 ### Added

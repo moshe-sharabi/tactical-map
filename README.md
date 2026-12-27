@@ -48,6 +48,10 @@ requests are map tiles and, when a point is expanded, its elevation.
   ITM coordinate grid with its values; Bereshit polygons for the points or all of them; drag points to move them;
   long-press to add one; route line; measure tool; your location; full screen (where the browser offers it). Each map zooms to its deepest
   real tiles and then at most two levels of digital zoom, so the map never turns blank.
+- **Turn the map:** twist with two fingers, drag the compass button around, or Alt and drag with a mouse; press the
+  compass to go back to north. Numbers, labels and grid values stay upright, and all the tools (pinning, dragging
+  points, drawing, measuring, marking an area) work on a turned map. The map image is always north-up and covers
+  everything that was marked.
 - **Routes:** draw a route on the map by tapping its vertices or freehand with a finger or mouse (two fingers
   still pan and zoom), with undo. Name it, pick one of eight colours and mark it directed (arrows along it)
   while drawing. Each route shows its length and every leg's distance and bearing; routes can be renamed,
@@ -57,7 +61,7 @@ requests are map tiles and, when a point is expanded, its elevation.
   next vertex and an off-route alarm along a route. The heading is the compass (true north), and the GPS course
   while moving when the compass is missing, not permitted or wrong; the panel shows which one is used. Routes that
   continue one another are navigated in a row; when several continue one, the list's order (drag a route's
-  handle) picks the next. The heading source can also be chosen by hand.
+  handle) picks the next. The heading source can also be chosen by hand, and the map can turn with the heading.
 - **Track recording,** apart from navigation (from the record button among the map tools, or the navigation panel): a chip on the map shows
   the distance and stops it, the way is drawn as it grows, and it is kept as a route. A page closed while
   recording leaves the track for the next visit. The screen stays on. Works while the page is open in front (browsers stop location in
@@ -153,6 +157,7 @@ js/app.js                  controller: state, rendering, actions
 js/ui/                     DOM code: map, route drawing, navigation, track recording, map image, offline maps
                            (tile-store.js: tiles in IndexedDB; tiles.js: loading a tile; offline.js: downloads and
                            files), sheets, storage, feedback, DOM helpers
+                           (rotation.js: turning Leaflet's canvas under the screen)
 js/core/                   DOM-free logic, unit tested
   parse.js                 finds coordinates in text and names them
   links.js                 reads map links
@@ -165,6 +170,7 @@ js/core/                   DOM-free logic, unit tested
   share.js                 share links
   route.js                 drawn routes: legs, freehand simplification, link encoding
   nav.js                   navigation: heading from compass and GPS, route progress and chaining, track recorder
+  rotation.js              geometry of a turned map: screen to map points, framing, twisting
   worker.js                the Cloudflare Worker's address, short link resolving
 js/i18n/                   interface language: i18n.js (t, plural, joinAnd) and en.js, the English dictionary
 js/geo/                    geodesy: transverse Mercator, UTM, ITM, MGRS, DMS, geohash, distances

@@ -568,7 +568,13 @@ button { cursor: pointer; }
 
 /* ---------- Map ---------- */
 .map-area { position: absolute; inset: 0; background: var(--surface-2); }
-.map { position: absolute; inset: 0; background: var(--surface-2); }
+.map { position: absolute; inset: 0; overflow: hidden; overflow: clip; background: var(--surface-2); }
+/* What Leaflet draws on. Turning the map turns this, larger than the screen (js/ui/rotation.js). */
+.map-canvas { position: absolute; inset: 0; }
+/* What is read stays upright on a turned map; arrows and the heading cone turn with the ground. */
+.map.is-rotated :is(.pin, .measure-label, .grid-label > span) { rotate: var(--map-bearing); }
+.map.is-rotated .measure-label { display: block; transform-origin: 0 0; }
+.grid-label > span { display: block; }
 .map .leaflet-tile-pane { filter: var(--map-filter); }
 
 .map-tools {
@@ -609,6 +615,14 @@ button { cursor: pointer; }
 }
 .map-tools .group button + button { border-top: 1px solid var(--line); }
 .map-tools button[aria-pressed='true'] { background: var(--primary); color: var(--on-primary); }
+
+/* The compass: the filled half of the needle points north. Turning it turns the map. */
+.map-tools [data-map='compass'] { align-content: center; gap: 1px; touch-action: none; }
+.compass-needle { width: 26px; height: 26px; rotate: var(--needle, 0deg); fill: none; stroke: currentcolor; stroke-width: 1.5; stroke-linejoin: round; }
+.compass-needle .north { fill: currentcolor; }
+.compass-deg { font: 600 11px / 1 var(--font-mono); }
+.compass-deg:empty { display: none; }
+[data-map='compass'].is-rotated .compass-needle { width: 24px; height: 24px; }
 
 .map-readout {
   position: absolute;
@@ -750,7 +764,7 @@ button { cursor: pointer; }
 /* Leaflet overrides */
 .leaflet-container { font-family: var(--font-ui); background: var(--surface-2); }
 .leaflet-control-zoom { display: none; }
-.leaflet-control-attribution { font-size: 10px; background: rgb(255 255 255 / 0.7) !important; }
+.leaflet-control-attribution { margin: 0 !important; font: 10px / 1.5 var(--font-ui); background: rgb(255 255 255 / 0.7) !important; }
 :root[data-theme='dark'] .leaflet-control-attribution,
 :root[data-theme='night'] .leaflet-control-attribution { background: rgb(0 0 0 / 0.6) !important; color: var(--ink-2); }
 .leaflet-control-attribution a { color: inherit !important; }

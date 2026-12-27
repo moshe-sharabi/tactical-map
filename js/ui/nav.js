@@ -66,6 +66,11 @@ const MODES = /** @type {const} */ ([
  * @param {object} o
  * @param {any} o.leaflet  the L.Map
  * @param {(latlng: any, zoom: number) => void} o.centerOn  centres in the uncovered part of the map
+ * @param {(deg: number, p: {lat: number, lon: number}) => void} o.orient  turns the map with the heading, p in the middle
+ * @param {() => void} o.northUp  turns the map back to north
+ * @param {() => number} o.mapBearing  the direction at the top of the map
+ * @param {boolean} o.headingUp  the saved choice: the map turns with the heading
+ * @param {(on: boolean) => void} o.onHeadingUp
  * @param {HTMLElement} o.panel
  * @param {(deg: number) => string} o.angleText  degrees or mils, per the settings
  * @param {(message: string) => void} o.notify
@@ -210,7 +215,8 @@ export function createNavigator(o) {
       const d = inverse(fix, s.target).distance;
       if (d < arrivalRadius(fix.accuracy) && !s.arrived) arrive(s);
     }
-    if (s.follow && !s.zooming) o.centerOn(L.latLng(fix.lat, fix.lon), Math.max(o.leaflet.getZoom(), 16));
+    // Turning with the heading, drawing keeps the position in the middle (once zoomed in).
+    if (s.follow && !s.zooming && !(turning(s) && o.leaflet.getZoom() >= 16)) center(s);
     schedule();
   }
 
@@ -231,6 +237,11 @@ export function createNavigator(o) {
     navigator.vibrate?.([200, 100, 200, 100, 400]);
     o.notify(t('הגעת ל{name}', { name: s.goalName }));
   }
+
+  const center = (s) => o.centerOn(L.latLng(s.me.lat, s.me.lon), Math.max(o.leaflet.getZoom(), 16));
+
+  /** Whether the map turns with the heading now: chosen, following, and there is a heading. */
+  const turning = (s) => s.headingUp && s.follow && !!s.me && s.heading.current(performance.now()).heading != null;
 
   /* ------------------------------- drawing ------------------------------- */
   let frame = 0;
@@ -285,6 +296,7 @@ export function createNavigator(o) {
     if (!s) return;
     const heading = s.heading.current(performance.now());
     drawMap(s, heading);
+    if (turning(s) && !s.zooming) o.orient(heading.heading, s.me);
 
     const g = goal(s);
     const me = s.me;
@@ -292,17 +304,14 @@ export function createNavigator(o) {
     const remaining = s.progress ? s.progress.remaining + s.chainLeft[s.leg] : leg?.distance;
     const q = (sel) => s.panel.querySelector(sel);
 
-    // The arrow: relative to the heading when there is one, else north-up (the dial shows north).
+    // The arrow: relative to the heading when there is one, else as on the map (the dial shows north).
+    const up = heading.heading ?? o.mapBearing();
     const dial = q('.nav-dial');
-    dial.style.setProperty('--north', `${heading.heading == null ? 0 : -heading.heading}deg`);
+    dial.style.setProperty('--north', `${-up}deg`);
     dial.classList.toggle('north-up', heading.heading == null);
     const arrow = q('.nav-arrow');
     arrow.hidden = !leg || s.arrived;
-    if (leg)
-      arrow.style.setProperty(
-        '--turn',
-        `${heading.heading == null ? leg.bearing : relativeBearing(leg.bearing, heading.heading)}deg`,
-      );
+    if (leg) arrow.style.setProperty('--turn', `${up ? relativeBearing(leg.bearing, up) : leg.bearing}deg`);
 
     const big = q('.nav-distance');
     const sub = q('.nav-sub');
@@ -362,6 +371,7 @@ export function createNavigator(o) {
     rec.title = t(recording ? 'עצור הקלטה (נשמר כציר)' : 'הקלט מסלול');
     rec.setAttribute('aria-label', rec.title);
     q('[data-nav="follow"]').setAttribute('aria-pressed', String(s.follow));
+    q('[data-nav="headingUp"]').setAttribute('aria-pressed', String(s.headingUp));
   }
 
   function buildPanel(s) {
@@ -409,6 +419,7 @@ export function createNavigator(o) {
         h('div.nav-heading'),
         tool('compass', 'אפשר מצפן', 'compass', { hidden: true }),
         tool('record', 'הקלט מסלול', 'circle-dot', { 'aria-pressed': 'false' }),
+        tool('headingUp', 'כיוון ההתקדמות למעלה', 'navigation', { 'aria-pressed': 'false' }),
         tool('follow', 'עקוב אחרי המיקום', 'locate-fixed', { 'aria-pressed': 'true' }),
       ),
     );
@@ -426,7 +437,17 @@ export function createNavigator(o) {
       if (key === 'record') o.recorder.toggle();
       if (key === 'follow') {
         s.follow = !s.follow;
-        if (s.follow && s.me) o.centerOn(L.latLng(s.me.lat, s.me.lon), Math.max(o.leaflet.getZoom(), 16));
+        if (s.follow && s.me) center(s);
+      }
+      if (key === 'headingUp') {
+        s.headingUp = !s.headingUp;
+        o.headingUp = s.headingUp;
+        o.onHeadingUp(s.headingUp);
+        if (!s.headingUp) o.northUp();
+        else if (!s.follow) {
+          s.follow = true;
+          if (s.me) center(s);
+        }
       }
       if (key === 'compass') requestCompass(s);
       render();
@@ -455,6 +476,7 @@ export function createNavigator(o) {
       me: null,
       arrived: false,
       follow: true,
+      headingUp: o.headingUp,
       zooming: false,
       signal: '',
       lock: null,
@@ -500,6 +522,7 @@ export function createNavigator(o) {
     if (!s) return;
     session = null;
     for (const fn of s.cleanup) fn();
+    if (s.headingUp) o.northUp();
     o.panel.hidden = true;
     o.panel.replaceChildren();
     o.onActive(false);
@@ -537,6 +560,14 @@ export function createNavigator(o) {
     stop,
     /** Draws the panel again (the recording state changed). */
     refresh: () => render(),
+    /** The map turned: the dial follows it when there is no heading. */
+    mapTurned: () => session && schedule(),
+    /** The user turned the map: it stops turning with the heading, until chosen again. */
+    userTurned() {
+      if (!session?.headingUp) return;
+      session.headingUp = false;
+      schedule();
+    },
     get active() {
       return !!session;
     },

@@ -18,9 +18,11 @@ import {
 
 /** Zoom levels a source with a stand-in map is still shown below its shallowest tiles (shrunk). */
 const SHRINK_ZOOM = 1;
+import { frame, rotate } from '../core/rotation.js';
 import { gridGeo } from '../core/snapshot.js';
 import { plural, t, tr } from '../i18n/i18n.js';
 import { h, icon } from './dom.js';
+import { createRotation } from './rotation.js';
 import { createRouteTool } from './route-draw.js';
 import { loadTile } from './tiles.js';
 
@@ -59,14 +61,20 @@ function sourceLayer(source, extra = {}) {
   });
 }
 
-/** Where a sampled grid line crosses a latitude or a longitude, by linear interpolation. */
+/**
+ * Where a sampled grid line crosses a horizontal or vertical line of the screen, by linear interpolation.
+ * @param {Array<{lat: number, lon: number, x: number, y: number}>} points  with their place on screen
+ * @param {'x'|'y'} key
+ * @param {number} value
+ */
 function crossing(points, key, value) {
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
     if ((a[key] - value) * (b[key] - value) <= 0 && a[key] !== b[key]) {
       const t = (value - a[key]) / (b[key] - a[key]);
-      return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+      const at = (k) => a[k] + (b[k] - a[k]) * t;
+      return { lat: at('lat'), lon: at('lon'), x: at('x'), y: at('y') };
     }
   }
   return null;
@@ -90,6 +98,8 @@ function bearingText(deg, unit) {
  * @param {() => void} options.onRecord  the record button: start or stop recording the way walked
  * @param {(pos: {lat: number, lon: number, accuracy: number} | null) => void} options.onLocate
  * @param {(message: string) => void} options.notify
+ * @param {() => void} options.onUserRotate  the user is turning the map
+ * @param {(bearing: number) => void} options.onRotate  the map turned; bearing: the direction at the top
  * @param {Array<{name: string, color?: string, coordinates: Array<[number, number]>}>} options.allPolygons
  * @param {(routes: import('../core/route.js').Route[]) => void} options.onRoutes  a route was drawn, changed or deleted
  * @param {(p: {lat: number, lon: number}) => string} options.describe  a coordinate in the chosen format
@@ -100,7 +110,10 @@ export function createMap(options) {
   const readout = area.querySelector('.map-readout');
   const layersPanel = area.querySelector('.layers-panel');
 
-  const map = L.map(mapEl, {
+  // The map is drawn on a canvas inside the map area, so that the canvas can be turned (see rotation.js).
+  const canvas = h('div.map-canvas');
+  mapEl.append(canvas);
+  const map = L.map(canvas, {
     zoomControl: false,
     attributionControl: true,
     tap: true,
@@ -110,22 +123,66 @@ export function createMap(options) {
   map.attributionControl.setPrefix(false);
   // The drawer sits at the right (RTL start) on wide screens; credits go to the other side.
   map.attributionControl.setPosition('bottomleft');
+  // The credits stay put when the map turns.
+  mapEl.append(canvas.querySelector('.leaflet-control-container'));
 
   /** Parts of the map covered by the search bar and the drawer, in pixels. */
   let insets = { top: 0, right: 0, bottom: 0, left: 0 };
   /** The middle of the part of the map that is not covered. */
   const visibleCenterPoint = () => {
-    const size = map.getSize();
+    const size = rotation?.view ?? map.getSize();
     return L.point(
       insets.left + (size.x - insets.left - insets.right) / 2,
       insets.top + (size.y - insets.top - insets.bottom) / 2,
     );
   };
+
+  /* ------------------------------- rotation ------------------------------- */
+  const compassBtn = area.querySelector('[data-map="compass"]');
+  const compassText = compassBtn.querySelector('.compass-deg');
+  let rotation = null;
+  rotation = createRotation({
+    map,
+    view: mapEl,
+    canvas,
+    button: compassBtn,
+    middle: visibleCenterPoint,
+    onUser: () => options.onUserRotate(),
+    onTap: () => options.notify('לסיבוב המפה: סובב בשתי אצבעות, או גרור את המצפן סביב עצמו'),
+    onChange: (bearing) => {
+      showBearing(bearing);
+      renderPin();
+      options.onRotate(bearing);
+    },
+  });
+  function showBearing(bearing) {
+    compassBtn.style.setProperty('--needle', `${-bearing}deg`);
+    compassBtn.classList.toggle('is-rotated', bearing !== 0);
+    const text = bearing ? bearingText(bearing, settings.angle) : '';
+    compassText.textContent = bearing && settings.angle === 'mils' ? String(Math.round(toMils(bearing))) : text;
+    const label = bearing ? t('כיוון המפה {b}. הקש לחזרה לצפון', { b: text }) : t('סיבוב המפה (צפון למעלה)');
+    compassBtn.title = label;
+    compassBtn.setAttribute('aria-label', label);
+  }
+
   /** Moves the map so that latlng lands in the middle of the uncovered part. */
   function centerOn(latlng, zoom, opts = {}) {
-    const offset = visibleCenterPoint().subtract(map.getSize().divideBy(2));
+    const offset = rotate(visibleCenterPoint().subtract(rotation.view.divideBy(2)), rotation.bearing);
     const center = map.unproject(map.project(latlng, zoom).subtract(offset), zoom);
     map.setView(center, zoom, opts);
+  }
+
+  /** Frames places in the uncovered part of the map, whichever way it is turned. */
+  function frameOn(latlngs, { padding = 40, maxZoom = Infinity } = {}) {
+    const { view, bearing } = rotation;
+    const space = {
+      x: view.x - insets.left - insets.right - 2 * padding,
+      y: view.y - insets.top - insets.bottom - 2 * padding,
+    };
+    const points = latlngs.map((ll) => map.project(ll, 0));
+    const { center, zoom } = frame(points, space, bearing);
+    const limited = Math.max(map.getMinZoom(), Math.min(zoom, maxZoom, map.getMaxZoom()));
+    centerOn(map.unproject(center, 0), limited);
   }
 
   // Zoom limits: the + button turns off at the deepest zoom, and a badge says when tiles are enlarged.
@@ -184,18 +241,39 @@ export function createMap(options) {
   // UTM or ITM grid lines over the view, with their values (km) along the top and the side of the
   // uncovered part of the map. Redrawn after every move; the step follows the zoom.
   const gridLayer = L.layerGroup().addTo(map);
+  const toScreen = (p) => {
+    const { x, y } = rotation.toView(map.latLngToContainerPoint([p.lat, p.lon]));
+    return { x, y };
+  };
   function drawGrid() {
     gridLayer.clearLayers();
     const system = settings.grid;
     if (system !== 'utm' && system !== 'itm') return;
-    const b = map.getBounds().pad(0.1);
+    const b = rotation.viewBounds().pad(0.1);
     const { lines } = gridGeo(
       { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() },
       system,
     );
-    const size = map.getSize();
-    const top = map.containerPointToLatLng([size.x / 2, insets.top + 12]).lat;
-    const side = map.containerPointToLatLng([insets.left + 22, size.y / 2]).lng;
+    const { view, bearing } = rotation;
+    const top = insets.top + 12;
+    const side = insets.left + 22;
+    // Eastings are labelled along the top and northings along the side; on a map turned sideways the
+    // other way round. A line that misses its edge on screen is labelled where it meets the other one.
+    const sideways = Math.abs(Math.sin((bearing * Math.PI) / 180)) > Math.SQRT1_2;
+    const placed = [];
+    const labelAt = (line) => {
+      const places = line.points.map((p) => ({ ...p, ...toScreen(p) }));
+      const onTop = crossing(places, 'y', top);
+      const onSide = crossing(places, 'x', side);
+      const [first, second] = (line.axis === 'e') !== sideways ? [onTop, onSide] : [onSide, onTop];
+      if (!bearing) return first;
+      const shows = (at) => at && at.x >= side && at.x <= view.x && at.y >= top && at.y <= view.y;
+      const at = shows(first) ? first : shows(second) ? second : null;
+      // On a slanted grid both kinds of value can meet on one edge; one of them gives way.
+      if (!at || placed.some((o) => Math.abs(o.x - at.x) < 48 && Math.abs(o.y - at.y) < 14)) return null;
+      placed.push(at);
+      return at;
+    };
     for (const line of lines) {
       gridLayer.addLayer(
         L.polyline(
@@ -203,13 +281,13 @@ export function createMap(options) {
           { color: '#101418', weight: 1, opacity: 0.55, interactive: false, className: 'grid-line' },
         ),
       );
-      const at = line.axis === 'e' ? crossing(line.points, 'lat', top) : crossing(line.points, 'lon', side);
+      const at = labelAt(line);
       if (at)
         gridLayer.addLayer(
           L.marker([at.lat, at.lon], {
             interactive: false,
             keyboard: false,
-            icon: L.divIcon({ className: 'grid-label', html: line.label, iconSize: null }),
+            icon: L.divIcon({ className: 'grid-label', html: `<span>${line.label}</span>`, iconSize: null }),
           }),
         );
     }
@@ -246,6 +324,7 @@ export function createMap(options) {
     showReadout,
     cssVar,
     bearingText: (deg) => bearingText(deg, settings.angle),
+    frameOn,
     beforeStart: () => {
       if (measuring) setMeasuring(false);
       if (selecting) setSelecting(false);
@@ -369,12 +448,7 @@ export function createMap(options) {
     if (!latlngs.length) return;
     didFit = true;
     if (latlngs.length === 1) centerOn(L.latLng(latlngs[0]), Math.max(map.getZoom(), 15));
-    else
-      map.fitBounds(L.latLngBounds(latlngs), {
-        paddingTopLeft: [insets.left + 40, insets.top + 40],
-        paddingBottomRight: [insets.right + 40, insets.bottom + 40],
-        maxZoom: 16,
-      });
+    else frameOn(latlngs, { maxZoom: 16 });
   }
 
   function focus(key) {
@@ -439,7 +513,7 @@ export function createMap(options) {
     measuring = on;
     measurePts = [];
     area.querySelector('[data-map="measure"]').setAttribute('aria-pressed', String(on));
-    mapEl.style.cursor = on ? 'crosshair' : '';
+    canvas.style.cursor = on ? 'crosshair' : '';
     renderMeasure();
   }
 
@@ -696,7 +770,7 @@ export function createMap(options) {
         h(
           'div.readout-actions',
           null,
-          action('כל התצוגה', () => finishSelection(map.getBounds())),
+          action('כל התצוגה', () => finishSelection(rotation.viewBounds())),
           points.length ? action('סביב הנקודות', () => finishSelection(pointsBounds())) : null,
           action('ביטול', () => setSelecting(false)),
         ),
@@ -740,7 +814,7 @@ export function createMap(options) {
     if (!drag || activePointers.size > 1) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
     drag.moved = true;
-    const bounds = L.latLngBounds(drag.start, map.mouseEventToLatLng(e));
+    const bounds = rotation.boundsBetween(drag.start, map.mouseEventToLatLng(e));
     if (drag.rect) drag.rect.setBounds(bounds);
     else drag.rect = L.rectangle(bounds, selectionStyle()).addTo(selectionLayer);
   });
@@ -755,7 +829,7 @@ export function createMap(options) {
     const { start, moved } = drag;
     drag = null;
     if (moved) {
-      finishSelection(L.latLngBounds(start, here));
+      finishSelection(rotation.boundsBetween(start, here));
       return;
     }
     if (!corner) {
@@ -781,7 +855,7 @@ export function createMap(options) {
       );
       return;
     }
-    finishSelection(L.latLngBounds(corner, here));
+    finishSelection(rotation.boundsBetween(corner, here));
   };
   mapEl.addEventListener('pointerup', endPointer);
   mapEl.addEventListener('pointercancel', endPointer);
@@ -794,7 +868,7 @@ export function createMap(options) {
   const pinCross = area.querySelector('#pinCross');
 
   function visibleCenter() {
-    return map.containerPointToLatLng(visibleCenterPoint());
+    return map.containerPointToLatLng(rotation.toCanvas(visibleCenterPoint()));
   }
 
   function renderPin() {
@@ -915,8 +989,6 @@ export function createMap(options) {
     }
   });
 
-  new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
-
   return {
     update,
     focus,
@@ -940,8 +1012,11 @@ export function createMap(options) {
       renderPin();
       drawGrid();
     },
-    /** Re-renders what depends on the coordinate format (the pin readout). */
-    refreshFormat: renderPin,
+    /** Re-renders what depends on the coordinate format or the angle unit. */
+    refreshFormat() {
+      renderPin();
+      showBearing(rotation.bearing);
+    },
     clearSelection,
     /**
      * Lets the user mark an area on the map (drag or two corners), as for the image export.
@@ -955,10 +1030,7 @@ export function createMap(options) {
       clearSelection();
       const bounds = L.latLngBounds([b.south, b.west], [b.north, b.east]);
       L.rectangle(bounds, selectionStyle()).addTo(selectionLayer);
-      map.fitBounds(bounds, {
-        paddingTopLeft: [insets.left + 40, insets.top + 40],
-        paddingBottomRight: [insets.right + 40, insets.bottom + 40],
-      });
+      frameOn([bounds.getSouthWest(), bounds.getNorthWest(), bounds.getNorthEast(), bounds.getSouthEast()]);
     },
     /** The base map on screen and the overlays turned on, for downloading an area. */
     shownSources() {
@@ -979,6 +1051,13 @@ export function createMap(options) {
     /** The Leaflet map, for the navigation layer. */
     leaflet: map,
     centerOn,
+    /** The direction at the top of the screen, in degrees. */
+    get bearing() {
+      return rotation.bearing;
+    },
+    /** Turns the map so that a direction is at the top, with a place in the middle. */
+    orient: (deg, p) => rotation.orient(deg, L.latLng(p.lat, p.lon)),
+    northUp: () => rotation.turnTo(0),
     /** Turns "my location" off (navigation shows the position itself). */
     stopLocate() {
       if (watchId != null) toggleLocate();
