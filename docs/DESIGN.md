@@ -97,15 +97,19 @@ The map is the whole screen; everything else floats over it.
 1. **Search bar** at the top: menu, the message's first line (tap to open the composer), paste.
 2. **Composer** (a sheet): the message, paste, history, and the whole message converted to the target
    format. Results update as you type or paste.
-3. **Map tools**, a column on the left: layers, zoom (hidden on touch screens), fit, location, pin, route,
+3. **Map tools**, a column on the left: layers, compass, zoom (hidden on touch screens), fit, location, pin, route,
    measure, map image, full screen (only where the browser offers it).
+   **Compass:** a needle whose filled half points north, in ink (not orange or red), with the direction at the top
+   of the map in figures when it isn't north. Pressing it goes back to north; dragging around it turns the map.
+   On a turned map, what is read (numbers, labels, grid values, tooltips) stays upright and what points on the
+   ground (route arrows, the heading cone) turns with it. A pinch turns the map only past 10°, and stops at north.
 4. **Drawer** at the bottom with three heights: _peek_ (the summary line: point count, Bereshit cells, copy,
    share, export), _half_ and _full_. Drag or tap its head to move it; arrow keys on the grip. Inside:
    the target format (`UTM` and `Google` as buttons, the rest in a list), the points (ruled list,
    with a drag handle to reorder) and the routes.
 5. **Navigation:** a panel takes the search bar's place: the target, the distance (large, mono), an arrow on a
    dial (relative to the heading; north-up with a dashed dial when there is no heading), the heading source
-   and its warnings in `--danger`, and record / follow buttons. The drawer drops to its summary line.
+   and its warnings in `--danger`, and record / heading-up / follow buttons. The drawer drops to its summary line.
 6. **Pin mode:** a crosshair fixed in the middle of the uncovered part of the map, with its coordinate live
    in the readout; the map moves under it and "נעץ כאן" adds a point.
 

@@ -65,6 +65,7 @@ export function colorSwatches(current, onPick) {
  * @param {(content: Node|null) => void} o.showReadout
  * @param {(name: string) => string} o.cssVar
  * @param {(deg: number) => string} o.bearingText
+ * @param {(coords: Array<[number, number]>, opts: { padding: number, maxZoom: number }) => void} o.frameOn
  * @param {() => void} o.beforeStart    turns other map modes off
  * @param {(routes: import('../core/route.js').Route[]) => void} o.onChange
  */
@@ -322,7 +323,7 @@ export function createRouteTool(o) {
       : { id: newRouteId(routes), name: nextRouteName(routes), color: nextRouteColor(routes), coords: [], steps: [] };
     panel = null;
     o.button.setAttribute('aria-pressed', 'true');
-    mapEl.style.cursor = 'crosshair';
+    map.getContainer().style.cursor = 'crosshair';
     setMode(mode);
     render();
   }
@@ -332,7 +333,7 @@ export function createRouteTool(o) {
     panel = null;
     stroke = null;
     mapEl.classList.remove('is-drawing');
-    mapEl.style.cursor = '';
+    map.getContainer().style.cursor = '';
     map.dragging.enable();
     o.button.setAttribute('aria-pressed', 'false');
     o.showReadout(null);
@@ -447,7 +448,7 @@ export function createRouteTool(o) {
     focus(id) {
       const r = routes.find((x) => x.id === id);
       if (!r) return;
-      map.fitBounds(L.latLngBounds(r.coords), { padding: [48, 48], maxZoom: 16 });
+      o.frameOn(r.coords, { padding: 48, maxZoom: 16 });
       if (!draft) showRoute(id);
     },
     refreshTheme: render,

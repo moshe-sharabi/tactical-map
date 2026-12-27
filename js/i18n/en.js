@@ -216,6 +216,14 @@ export default {
   'צא ממסך מלא': 'Exit full screen',
   'מסך מלא': 'Full screen',
   מצפן: 'Compass',
+  'סיבוב המפה (צפון למעלה)': 'Turn the map (north is up)',
+  'כיוון המפה {b}. הקש לחזרה לצפון': 'Map direction {b}. Press to go back to north',
+  'לסיבוב המפה: סובב בשתי אצבעות, או גרור את המצפן סביב עצמו':
+    'To turn the map: twist with two fingers, or drag the compass around',
+  'כיוון ההתקדמות למעלה': 'Heading up',
+  'סיבוב המפה': 'Turning the map',
+  'סובב בשתי אצבעות, או גרור את המצפן שבין כלי המפה סביב עצמו (במחשב גם Alt וגרירה). הקשה על המצפן מחזירה לצפון. בניווט, הכפתור "כיוון ההתקדמות למעלה" מסובב את המפה איתך.':
+    'Twist with two fingers, or drag the compass among the map tools around (on a computer, also Alt and drag). Pressing the compass goes back to north. While navigating, the "Heading up" button turns the map with you.',
   'מצפן חשוד: לא תואם את כיוון ההליכה': "Compass suspect: doesn't match the walking direction",
   'מצפן לא מדויק: הזז את הטלפון בצורת 8': 'Compass inaccurate: move the phone in a figure 8',
   'GPS · המצפן מזייף': 'GPS · compass is off',

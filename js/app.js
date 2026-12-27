@@ -1193,6 +1193,8 @@ function initMap() {
       setRoutes(routes);
       if (added) toast(t('"{name}" נשמר', { name: routes.at(-1).name }));
     },
+    onUserRotate: () => nav?.userTurned(),
+    onRotate: () => nav?.mapTurned(),
     notify: toast,
   });
 }
@@ -1214,6 +1216,11 @@ function initNav() {
   nav = createNavigator({
     leaflet: map.leaflet,
     centerOn: map.centerOn,
+    orient: map.orient,
+    northUp: map.northUp,
+    mapBearing: () => map.bearing,
+    headingUp: settings.navHeadingUp,
+    onHeadingUp: (on) => updateSettings({ navHeadingUp: on }),
     panel,
     angleText: bearingText,
     notify: toast,
