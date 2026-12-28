@@ -33,6 +33,11 @@ export function h(tag, props, ...children) {
   return el;
 }
 
+/** A "a · b · c" line whose parts don't break in the middle, and don't mix with each other. */
+export function parts(text) {
+  return text.split(' · ').flatMap((part, i) => [i ? document.createTextNode(' · ') : null, h('bdi', { text: part })]);
+}
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** Icon from the sprite. @param {string} name @param {string} [cls] */
