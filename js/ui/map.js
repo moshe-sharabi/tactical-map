@@ -770,8 +770,8 @@ export function createMap(options) {
         h(
           'div.readout-actions',
           null,
-          action('כל התצוגה', () => finishSelection(rotation.viewBounds())),
-          points.length ? action('סביב הנקודות', () => finishSelection(pointsBounds())) : null,
+          action('כל התצוגה', () => finishSelection(rotation.viewBounds(), rotation.viewFrame())),
+          points.length ? action('סביב הנקודות', () => finishSelection(pointsBounds(), pointsFrame())) : null,
           action('ביטול', () => setSelecting(false)),
         ),
       ),
@@ -788,15 +788,53 @@ export function createMap(options) {
     return L.latLngBounds([c.lat - dLat, c.lng - dLon], [c.lat + dLat, c.lng + dLon]);
   }
 
-  function finishSelection(bounds) {
+  /** The points' frame on a turned map: the screen rectangle around them, with a margin. */
+  function pointsFrame() {
+    const { bearing } = rotation;
+    const turned = points.map((p) => rotate(map.project([p.lat, p.lon], 0), -bearing));
+    const xs = turned.map((p) => p.x);
+    const ys = turned.map((p) => p.y);
+    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const c = map.unproject(L.point(rotate({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 }, bearing)), 0);
+    const minSide = (0.006 * 256) / 360; // as in pointsBounds: 0.006 degrees, at zoom 0
+    const side = (span) => Math.max(span, minSide) * 1.3;
+    return { lat: c.lat, lon: c.lng, bearing, width: side(maxX - minX), height: side(maxY - minY) };
+  }
+
+  /** Outlines the area an image will show: north-up bounds, or a frame turned with the map. */
+  function outline(area) {
+    clearSelection();
+    if (!('bearing' in area)) {
+      L.rectangle(L.latLngBounds([area.south, area.west], [area.north, area.east]), selectionStyle()).addTo(
+        selectionLayer,
+      );
+      return;
+    }
+    L.polygon(frameCorners(area), selectionStyle()).addTo(selectionLayer);
+  }
+
+  function frameCorners(area) {
+    const c = map.project([area.lat, area.lon], 0);
+    return [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ].map(([x, y]) => {
+      const d = rotate({ x: (x * area.width) / 2, y: (y * area.height) / 2 }, area.bearing);
+      return map.unproject(c.add([d.x, d.y]), 0);
+    });
+  }
+
+  function finishSelection(bounds, frame) {
     const zoom = map.getZoom();
+    // An image can be taken turned as the map is; areas for offline use are always north-up.
+    const turned = !onArea && rotation.bearing ? frame : null;
     const target = onArea || options.onSnapshot;
     setSelecting(false);
-    L.rectangle(bounds, selectionStyle()).addTo(selectionLayer);
-    target?.(
-      { south: bounds.getSouth(), west: bounds.getWest(), north: bounds.getNorth(), east: bounds.getEast() },
-      zoom,
-    );
+    const area = { south: bounds.getSouth(), west: bounds.getWest(), north: bounds.getNorth(), east: bounds.getEast() };
+    outline(turned ?? area);
+    target?.(area, zoom, turned);
   }
 
   mapEl.addEventListener('pointerdown', (e) => {
@@ -814,9 +852,13 @@ export function createMap(options) {
     if (!drag || activePointers.size > 1) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
     drag.moved = true;
-    const bounds = rotation.boundsBetween(drag.start, map.mouseEventToLatLng(e));
-    if (drag.rect) drag.rect.setBounds(bounds);
-    else drag.rect = L.rectangle(bounds, selectionStyle()).addTo(selectionLayer);
+    const here = map.mouseEventToLatLng(e);
+    const b = rotation.boundsBetween(drag.start, here);
+    const corners = onArea
+      ? [b.getSouthWest(), b.getNorthWest(), b.getNorthEast(), b.getSouthEast()]
+      : frameCorners(rotation.frameBetween(drag.start, here));
+    if (drag.rect) drag.rect.setLatLngs(corners);
+    else drag.rect = L.polygon(corners, selectionStyle()).addTo(selectionLayer);
   });
 
   const endPointer = (e) => {
@@ -829,7 +871,7 @@ export function createMap(options) {
     const { start, moved } = drag;
     drag = null;
     if (moved) {
-      finishSelection(rotation.boundsBetween(start, here));
+      finishSelection(rotation.boundsBetween(start, here), rotation.frameBetween(start, here));
       return;
     }
     if (!corner) {
@@ -855,7 +897,7 @@ export function createMap(options) {
       );
       return;
     }
-    finishSelection(rotation.boundsBetween(corner, here));
+    finishSelection(rotation.boundsBetween(corner, here), rotation.frameBetween(corner, here));
   };
   mapEl.addEventListener('pointerup', endPointer);
   mapEl.addEventListener('pointercancel', endPointer);
@@ -1018,6 +1060,7 @@ export function createMap(options) {
       showBearing(rotation.bearing);
     },
     clearSelection,
+    outline,
     /**
      * Lets the user mark an area on the map (drag or two corners), as for the image export.
      * @param {(bounds: {south: number, west: number, north: number, east: number}, zoom: number) => void} done

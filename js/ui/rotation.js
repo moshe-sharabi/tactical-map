@@ -415,6 +415,19 @@ export function createRotation(o) {
 
   const boundsOf = (a, b) => L.latLngBounds(boxCorners(a, b).map((p) => map.containerPointToLatLng(p)));
 
+  /** The screen rectangle between two screen points, on the ground. @returns {import('../core/snapshot.js').Frame} */
+  function frameOf(a, b) {
+    const c = map.containerPointToLatLng(toCanvas({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }));
+    const scale = 2 ** -map.getZoom();
+    return {
+      lat: c.lat,
+      lon: c.lng,
+      bearing,
+      width: Math.abs(a.x - b.x) * scale,
+      height: Math.abs(a.y - b.y) * scale,
+    };
+  }
+
   return {
     get bearing() {
       return bearing;
@@ -437,6 +450,10 @@ export function createRotation(o) {
       // Compass noise below a degree would keep the map trembling.
       set(Math.abs(angleDiff(deg, bearing)) < 1 ? bearing : deg, { latlng });
     },
+    /** The rectangle on screen between two places at its opposite corners, turned as the map is. */
+    frameBetween: (a, b) => frameOf(toView(map.latLngToContainerPoint(a)), toView(map.latLngToContainerPoint(b))),
+    /** Everything on screen, turned as the map is. */
+    viewFrame: () => frameOf({ x: 0, y: 0 }, view),
     /** The north-up bounds of everything on screen. */
     viewBounds: () => boundsOf({ x: 0, y: 0 }, view),
     /** The north-up bounds of the screen rectangle with two places at opposite corners. */

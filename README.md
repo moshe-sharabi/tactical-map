@@ -50,8 +50,7 @@ requests are map tiles and, when a point is expanded, its elevation.
   real tiles and then at most two levels of digital zoom, so the map never turns blank.
 - **Turn the map:** twist with two fingers, drag the compass button around, or Alt and drag with a mouse; press the
   compass to go back to north. Numbers, labels and grid values stay upright, and all the tools (pinning, dragging
-  points, drawing, measuring, marking an area) work on a turned map. The map image is always north-up and covers
-  everything that was marked.
+  points, drawing, measuring, marking an area) work on a turned map.
 - **Routes:** draw a route on the map by tapping its vertices or freehand with a finger or mouse (two fingers
   still pan and zoom), with undo. Name it, pick one of eight colours and mark it directed (arrows along it)
   while drawing. Each route shows its length and every leg's distance and bearing; routes can be renamed,
@@ -67,7 +66,9 @@ requests are map tiles and, when a point is expanded, its elevation.
   recording leaves the track for the next visit. The screen stays on. Works while the page is open in front (browsers stop location in
   the background).
 - **Map image:** mark a rectangle (drag, or tap two corners), or frame the current view or the points, then
-  download or share a JPEG/PNG at a chosen quality, with an estimated file size for each. The image has the
+  download or share a JPEG/PNG at a chosen quality, with an estimated file size for each. Full
+  quality goes to the map's deepest detail, up to 600 megapixels, with a warning when the file is heavy. On a turned
+  map the image comes out at the same angle, or aligned to north if chosen. The image has the
   points with their names and coordinates, optional UTM or ITM grid, Bereshit polygons, route, scale bar,
   north arrow, corner coordinates, source and date.
 - **Offline maps** (layers menu or main menu, "מפות אופליין"):
@@ -164,6 +165,7 @@ js/core/                   DOM-free logic, unit tested
   formats.js               output formats and message conversion
   layers.js                map sources, tile URLs, zoom limits
   snapshot.js              map image planning: tiles, quality options, grid
+  jpeg.js                  JPEG encoder that takes an image in strips, for images larger than a canvas
   offline.js               offline areas: tiles per zoom, detail choices and sizes, the ZIP file
   points.js                applies user edits to detected points
   io.js                    import and export (KML, GPX, GeoJSON, CSV, .pr)

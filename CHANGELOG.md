@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.9.0]
+
+### Added
+
+- Map image of a turned map: it comes out as marked on screen, at the same angle, with the north arrow pointing
+  to north. "Align to north" ("ליישר לצפון") in the map image sheet makes it north-up, as before.
+- Full quality for the map image: the map's deepest detail, also past the size a browser canvas can hold (up to
+  600 megapixels, as a JPEG). Before a heavy download the sheet warns about the file size, the number of tiles and
+  apps that won't open it.
+
 ## [3.8.0]
 
 ### Added
