@@ -13,7 +13,7 @@ import {
 } from '../core/snapshot.js';
 import { formatDistance, inverse } from '../geo/measure.js';
 import { plural, t, tr } from '../i18n/i18n.js';
-import { h, icon } from './dom.js';
+import { h, icon, parts } from './dom.js';
 import { download, toast } from './feedback.js';
 import { openSheet, whenClosed } from './sheets.js';
 import { canvasToBlob, footerHeight, renderLargeSnapshot, renderSnapshot } from './snapshot.js';
@@ -137,7 +137,12 @@ export function openSnapshotSheet(ctx) {
               renderWarning();
             },
           }),
-          h('span', null, h('strong', { text: o.name }), h('small', { text: describeOption(o) })),
+          h(
+            'span',
+            null,
+            h('strong', { text: o.name }),
+            h('small', null, available(o) ? parts(describeOption(o)) : describeOption(o)),
+          ),
         ),
       ),
     );

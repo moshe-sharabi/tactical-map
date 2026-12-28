@@ -224,3 +224,48 @@ for (const bearing of [0, 37])
     expect(result.far).toBeLessThan(0.005);
     expect(result.missing).toBeLessThan(0.001);
   });
+
+for (const [lang, dir] of [
+  ['he', 'rtl'],
+  ['en', 'ltr'],
+])
+  test(`the details under each choice read ${dir} in ${lang}, with no part broken in two`, async ({ page }) => {
+    await page.evaluate((l) => localStorage.setItem('tm.settings', JSON.stringify({ lang: l })), lang);
+    await page.reload();
+    const check = async () => {
+      const lines = sheet(page).locator('.choice-list small');
+      await expect(lines.first()).toBeVisible();
+      const seen = await lines.evaluateAll((all) =>
+        all.map((el) => {
+          const name = el.previousElementSibling;
+          const start = (node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const rects = [...range.getClientRects()];
+            return getComputedStyle(el).direction === 'rtl'
+              ? Math.max(...rects.map((r) => r.right))
+              : Math.min(...rects.map((r) => r.left));
+          };
+          return {
+            dir: getComputedStyle(el).direction,
+            apart: Math.abs(start(name) - start(el)),
+            broken: [...el.querySelectorAll('bdi')].filter(
+              // Mixed directions make several boxes on one line; a second line shows in their tops.
+              (b) => new Set([...b.getClientRects()].map((r) => Math.round(r.top))).size > 1,
+            ).length,
+          };
+        }),
+      );
+      for (const line of seen) {
+        expect(line.dir).toBe(dir);
+        expect(line.apart).toBeLessThan(3); // starts where the name above it starts
+        expect(line.broken).toBe(0);
+      }
+      expect(await sheet(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    };
+    await page.locator('[data-map="snapshot"]').click();
+    await page.getByRole('button', { name: lang === 'he' ? 'כל התצוגה' : 'Whole view' }).click();
+    await check();
+    if (process.env.SHOT)
+      await page.screenshot({ path: `${process.env.SHOT}/${lang}-${page.viewportSize().width}.png` });
+  });

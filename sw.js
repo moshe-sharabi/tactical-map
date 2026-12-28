@@ -1,7 +1,7 @@
 // Service worker: makes the app work offline after the first visit.
 // App files: network first (so updates arrive), falling back to the cache when offline.
 // Map tiles are not cached here: the page keeps them in IndexedDB (js/ui/tile-store.js), for offline maps.
-const CACHE = 'tactical-map-v3.9.0';
+const CACHE = 'tactical-map-v3.9.1';
 
 const APP_SHELL = [
   './',

@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project follows [Semantic Versioning](https://semver.org/).
 
+## [3.9.1]
+
+### Fixed
+
+- In English, the details under each quality and detail level ran right to left: aligned to the wrong side, with
+  the numbers next to the wrong words. In both languages a file size no longer breaks between two lines.
+
 ## [3.9.0]
 
 ### Added

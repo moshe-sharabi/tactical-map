@@ -3,7 +3,7 @@ import { LTR, formatSizeRange, getBase, sourceLabel } from '../core/layers.js';
 import { defaultDetail, detailOptions, formatBytes } from '../core/offline.js';
 import { formatDistance, inverse } from '../geo/measure.js';
 import { t } from '../i18n/i18n.js';
-import { h, icon } from './dom.js';
+import { h, icon, parts } from './dom.js';
 import { closeSheet, openConfirmSheet, openSheet, whenClosed } from './sheets.js';
 
 /** Size limits offered for tiles kept from browsing, in MB. */
@@ -231,11 +231,15 @@ export function openDownloadSheet(ctx) {
                   ? `${t('עד זום {z}', { z: o.zoom })} · ${t('פירוט מרבי')}`
                   : t('עד זום {z}', { z: o.zoom }),
             }),
-            h('small', {
-              text: o.tooBig
+            h(
+              'small',
+              null,
+              o.tooBig
                 ? t('{n} אריחים: גדול מדי. סמן אזור קטן יותר.', { n: o.tiles.toLocaleString() })
-                : `${t('{n} מ׳ לפיקסל', { n: o.mpp < 1 ? o.mpp.toFixed(2) : o.mpp.toFixed(1) })} · ${t('{n} אריחים', { n: o.tiles.toLocaleString() })} · ${formatRange(o.bytes)}`,
-            }),
+                : parts(
+                    `${t('{n} מ׳ לפיקסל', { n: o.mpp < 1 ? o.mpp.toFixed(2) : o.mpp.toFixed(1) })} · ${t('{n} אריחים', { n: o.tiles.toLocaleString() })} · ${formatRange(o.bytes)}`,
+                  ),
+            ),
           ),
         ),
       ),
