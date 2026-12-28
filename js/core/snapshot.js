@@ -4,6 +4,7 @@
  */
 import { fromItm, toItm } from '../geo/itm.js';
 import { fromUtm, toUtm, ISRAEL_ZONE } from '../geo/utm.js';
+import { rotate, viewExtent } from './rotation.js';
 
 export const TILE_SIZE = 256;
 const EARTH_RADIUS = 6378137;
@@ -14,6 +15,15 @@ const EARTH_RADIUS = 6378137;
  */
 export const MAX_SIDE = 8192;
 export const MAX_PIXELS = 16_000_000;
+
+/**
+ * Limits of a large image, which is written in strips and not held on one canvas: JPEG's side, and a
+ * size (some 9,000 tiles) past which it takes too long and hardly anything opens it.
+ */
+export const MAX_LARGE_SIDE = 65_000;
+export const MAX_LARGE_PIXELS = 600_000_000;
+/** From this estimated size on, a download comes with a warning. */
+export const HEAVY_BYTES = 30e6;
 
 /** Global pixel coordinates at zoom z (Web Mercator, 256-pixel tiles). */
 export function project(lat, lon, z) {
@@ -39,7 +49,8 @@ export function metersPerPixel(lat, z) {
 /**
  * @typedef {{ south: number, west: number, north: number, east: number }} Bounds
  * @typedef {{ zoom: number, left: number, top: number, width: number, height: number,
- *   tiles: Array<{ x: number, y: number, dx: number, dy: number }> }} Plan
+ *   tiles: Array<{ x: number, y: number, dx: number, dy: number }>,
+ *   turn?: { bearing: number, x: number, y: number } }} Plan  turn: for a turned image, its middle in the box
  */
 
 /** Normalizes two corners in any order into bounds. */
@@ -53,18 +64,28 @@ export function boundsFrom(a, b) {
 }
 
 /**
- * Image size and tiles for bounds at a zoom.
- * @param {Bounds} bounds
- * @param {number} zoom
- * @returns {Plan}
+ * An area turned with the map: a rectangle around a middle, with `bearing` at its top. The sides are
+ * in pixels at zoom 0.
+ * @typedef {{ lat: number, lon: number, bearing: number, width: number, height: number }} Frame
  */
-export function planSnapshot(bounds, zoom) {
-  const nw = project(bounds.north, bounds.west, zoom);
-  const se = project(bounds.south, bounds.east, zoom);
-  const left = Math.floor(nw.x);
-  const top = Math.floor(nw.y);
-  const width = Math.max(1, Math.ceil(se.x) - left);
-  const height = Math.max(1, Math.ceil(se.y) - top);
+
+/** The image size of an area at a zoom. @param {Bounds | Frame} area @param {number} zoom */
+export function imageSize(area, zoom) {
+  if ('bearing' in area)
+    return {
+      width: Math.max(1, Math.round(area.width * 2 ** zoom)),
+      height: Math.max(1, Math.round(area.height * 2 ** zoom)),
+    };
+  const nw = project(area.north, area.west, zoom);
+  const se = project(area.south, area.east, zoom);
+  return {
+    width: Math.max(1, Math.ceil(se.x) - Math.floor(nw.x)),
+    height: Math.max(1, Math.ceil(se.y) - Math.floor(nw.y)),
+  };
+}
+
+/** The tiles over a rectangle of global pixels. */
+function tilesOver(left, top, width, height, zoom) {
   const tiles = [];
   const last = 2 ** zoom - 1;
   for (let ty = Math.floor(top / TILE_SIZE); ty <= Math.floor((top + height - 1) / TILE_SIZE); ty++) {
@@ -78,13 +99,77 @@ export function planSnapshot(bounds, zoom) {
       });
     }
   }
-  return { zoom, left, top, width, height, tiles };
+  return tiles;
+}
+
+/**
+ * Image size and tiles for an area at a zoom. For a turned area, `left`, `top` and the tiles' places
+ * are those of the north-up box around it, and `turn` says how the image lies in that box.
+ * @param {Bounds | Frame} area
+ * @param {number} zoom
+ * @returns {Plan}
+ */
+export function planSnapshot(area, zoom) {
+  const { width, height } = imageSize(area, zoom);
+  if (!('bearing' in area)) {
+    const nw = project(area.north, area.west, zoom);
+    const left = Math.floor(nw.x);
+    const top = Math.floor(nw.y);
+    return { zoom, left, top, width, height, tiles: tilesOver(left, top, width, height, zoom) };
+  }
+  const c = project(area.lat, area.lon, zoom);
+  const box = viewExtent({ x: width, y: height }, area.bearing);
+  const left = Math.floor(c.x - box.x / 2);
+  const top = Math.floor(c.y - box.y / 2);
+  const turn = { bearing: area.bearing, x: c.x - left, y: c.y - top };
+  const plan = { zoom, left, top, width, height, turn, tiles: [] };
+  plan.tiles = tilesOver(left, top, Math.ceil(box.x) + 1, Math.ceil(box.y) + 1, zoom).filter((tile) => {
+    const r = tileExtent(plan, tile);
+    return r.x1 > 0 && r.x0 < width && r.y1 > 0 && r.y0 < height;
+  });
+  return plan;
+}
+
+/**
+ * The image rectangle around a tile.
+ * @param {Plan} plan
+ * @param {{ dx: number, dy: number }} tile
+ */
+export function tileExtent(plan, tile) {
+  const half = TILE_SIZE / 2;
+  const c = boxToImage(plan, tile.dx + half, tile.dy + half);
+  const r = viewExtent({ x: half, y: half }, plan.turn?.bearing ?? 0);
+  return { x0: c.x - r.x, x1: c.x + r.x, y0: c.y - r.y, y1: c.y + r.y };
+}
+
+/** From a place in the north-up box to the image. */
+function boxToImage({ turn, width, height }, x, y) {
+  if (!turn) return { x, y };
+  const d = rotate({ x: x - turn.x, y: y - turn.y }, -turn.bearing);
+  return { x: d.x + width / 2, y: d.y + height / 2 };
 }
 
 /** Pixel position of a point inside a plan's image. */
 export function toImage(plan, lat, lon) {
   const p = project(lat, lon, plan.zoom);
-  return { x: p.x - plan.left, y: p.y - plan.top };
+  return boxToImage(plan, p.x - plan.left, p.y - plan.top);
+}
+
+/** The place at a pixel of a plan's image. */
+export function fromImage(plan, x, y) {
+  const { turn, width, height } = plan;
+  if (turn) {
+    const d = rotate({ x: x - width / 2, y: y - height / 2 }, turn.bearing);
+    [x, y] = [d.x + turn.x, d.y + turn.y];
+  }
+  return unproject(x + plan.left, y + plan.top, plan.zoom);
+}
+
+/** The north-up bounds around a turned area. @param {Frame} frame @returns {Bounds} */
+export function frameBounds(frame) {
+  const c = project(frame.lat, frame.lon, 0);
+  const box = viewExtent({ x: frame.width, y: frame.height }, frame.bearing);
+  return boundsFrom(unproject(c.x - box.x / 2, c.y - box.y / 2, 0), unproject(c.x + box.x / 2, c.y + box.y / 2, 0));
 }
 
 export function fitsLimits(width, height) {
@@ -92,51 +177,65 @@ export function fitsLimits(width, height) {
 }
 
 const QUALITY_NAMES = ['רגילה', 'גבוהה', 'גבוהה מאוד', 'מקסימלית'];
+const LARGE_QUALITY = 'גדולה';
+const FULL_QUALITY = 'מלאה';
 
 /**
  * Up to four quality choices for an area: zoom levels whose image fits the canvas limits,
- * ending at the source's deepest real zoom (zooming further only enlarges pixels).
- * @param {Bounds} bounds
+ * ending at the source's deepest real zoom (zooming further only enlarges pixels). When that zoom
+ * doesn't fit, it follows as a `large` choice, written in strips; and when it is too big even so
+ * (`tooBig`), the deepest zoom that can be written comes before it.
+ * @param {Bounds | Frame} bounds
  * @param {{ maxNativeZoom: number, minNativeZoom?: number }} source
  * @param {number} viewZoom  zoom of the map on screen
  * @param {number} [footer=0] extra image height for the caption
  */
 export function qualityOptions(bounds, source, viewZoom, footer = 0) {
-  const lat = (bounds.north + bounds.south) / 2;
+  const lat = 'bearing' in bounds ? bounds.lat : (bounds.north + bounds.south) / 2;
+  const option = (zoom) => ({ zoom, ...imageSize(bounds, zoom), mpp: metersPerPixel(lat, zoom) });
+  const fitting = (o) => fitsLimits(o.width, o.height + footer);
   const fits = [];
   for (let z = Math.max(1, source.minNativeZoom ?? 1, Math.round(viewZoom) - 1); z <= source.maxNativeZoom; z++) {
-    const plan = planSnapshot(bounds, z);
-    if (!fitsLimits(plan.width, plan.height + footer)) break;
-    fits.push({
-      zoom: z,
-      width: plan.width,
-      height: plan.height,
-      tiles: plan.tiles.length,
-      mpp: metersPerPixel(lat, z),
-    });
+    const o = option(z);
+    if (!fitting(o)) break;
+    fits.push(o);
   }
   // A huge area may not fit even at the screen zoom: step out until it does.
-  for (let z = Math.round(viewZoom) - 2; !fits.length && z >= 1; z--) {
-    const plan = planSnapshot(bounds, z);
-    if (fitsLimits(plan.width, plan.height + footer))
-      fits.push({
-        zoom: z,
-        width: plan.width,
-        height: plan.height,
-        tiles: plan.tiles.length,
-        mpp: metersPerPixel(lat, z),
-      });
+  for (let z = Math.min(source.maxNativeZoom, Math.round(viewZoom)) - 2; !fits.length && z >= 1; z--) {
+    const o = option(z);
+    if (fitting(o)) fits.push(o);
   }
   const chosen = fits.slice(-4);
   const names = QUALITY_NAMES.slice(QUALITY_NAMES.length - chosen.length);
-  return chosen.map((o, i) => ({ ...o, name: names[i] }));
+  const options = chosen.map((o, i) => ({ ...o, name: names[i] }));
+
+  const full = source.maxNativeZoom;
+  const deepest = chosen.at(-1)?.zoom ?? 0;
+  if (deepest === full) {
+    options[options.length - 1].name = FULL_QUALITY;
+    return options;
+  }
+  // The caption strip under a wide image is about a thirtieth of its width.
+  const writable = (o) =>
+    o.width <= MAX_LARGE_SIDE &&
+    o.height + o.width / 30 + 200 <= MAX_LARGE_SIDE &&
+    o.width * o.height <= MAX_LARGE_PIXELS;
+  const last = option(full);
+  if (!writable(last)) {
+    let z = full - 1;
+    while (z > deepest && !writable(option(z))) z--;
+    if (z > deepest) options.push({ ...option(z), name: LARGE_QUALITY, large: true });
+  }
+  options.push({ ...last, name: FULL_QUALITY, large: true, tooBig: !writable(last) });
+  return options;
 }
 
 /** The option nearest one level above the screen zoom: sharp, but not the slowest. */
 export function defaultQuality(options, viewZoom) {
-  if (!options.length) return null;
+  const usual = options.filter((o) => !o.large);
+  if (!usual.length) return null;
   const target = Math.round(viewZoom) + 1;
-  return options.reduce((best, o) => (Math.abs(o.zoom - target) < Math.abs(best.zoom - target) ? o : best));
+  return usual.reduce((best, o) => (Math.abs(o.zoom - target) < Math.abs(best.zoom - target) ? o : best));
 }
 
 /** A round scale-bar length near a target ground length. */
@@ -193,7 +292,7 @@ export function gridGeo(bounds, system = 'utm') {
 /**
  * The grid of {@link gridGeo} in image pixels of a plan.
  * @param {Plan} plan
- * @param {Bounds} bounds
+ * @param {Bounds} bounds  the north-up bounds
  * @param {'utm'|'itm'} system
  * @returns {{ step: number, lines: Array<{ axis: 'e'|'n', value: number, label: string, points: Array<{x: number, y: number}> }> }}
  */

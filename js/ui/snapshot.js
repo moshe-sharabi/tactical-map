@@ -6,7 +6,17 @@
 import { retriesFor, tileUrl } from '../core/layers.js';
 import { tileKey } from '../core/offline.js';
 import { getTile } from './tile-store.js';
-import { TILE_SIZE, gridLines, metersPerPixel, niceLength, planSnapshot, toImage } from '../core/snapshot.js';
+import { createJpegEncoder } from '../core/jpeg.js';
+import { rotate, viewExtent } from '../core/rotation.js';
+import {
+  TILE_SIZE,
+  gridLines,
+  metersPerPixel,
+  niceLength,
+  planSnapshot,
+  tileExtent,
+  toImage,
+} from '../core/snapshot.js';
 import { formatDistance } from '../geo/measure.js';
 import { arrowsAlong, routeColor, routeLength } from '../core/route.js';
 import { getLang } from '../i18n/i18n.js';
@@ -29,7 +39,8 @@ const CONCURRENCY = 6;
 
 /** Text and marks grow with the image so a wide print stays readable. */
 export function scaleFor(width) {
-  return Math.min(3, Math.max(1, width / 1400));
+  // Past what a canvas holds (8,192 pixels) they keep growing, or they'd be lost in the full picture.
+  return width > 8192 ? width / 2000 : Math.min(3, Math.max(1, width / 1400));
 }
 
 export function footerHeight(width) {
@@ -130,11 +141,14 @@ function drawGrid(ctx, plan, bounds, system, k) {
   ctx.font = `600 ${12 * k}px ${MONO}`;
   ctx.fillStyle = COLORS.ink;
   ctx.direction = 'ltr';
+  // Eastings are labeled along the top edge, northings along the left edge; the other way round on an
+  // image turned sideways.
+  const sideways = Math.abs(Math.sin(((plan.turn?.bearing ?? 0) * Math.PI) / 180)) > Math.SQRT1_2;
   for (const line of lines) {
-    // Eastings are labeled along the top edge, northings along the left edge.
-    const hit = edgeCrossing(line.points, line.axis === 'e' ? 'y' : 'x');
+    const onTop = (line.axis === 'e') !== sideways;
+    const hit = edgeCrossing(line.points, onTop ? 'y' : 'x');
     if (!hit) continue;
-    if (line.axis === 'e') {
+    if (onTop) {
       if (hit.x < 16 * k || hit.x > plan.width - 16 * k) continue;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
@@ -339,6 +353,9 @@ function drawScaleAndNorth(ctx, plan, lat, k) {
   ctx.beginPath();
   ctx.arc(cx, cy, 16 * k, 0, Math.PI * 2);
   ctx.fill();
+  ctx.translate(cx, cy);
+  ctx.rotate((-(plan.turn?.bearing ?? 0) * Math.PI) / 180);
+  ctx.translate(-cx, -cy);
   ctx.fillStyle = COLORS.ink;
   ctx.beginPath();
   ctx.moveTo(cx, cy - 11 * k);
@@ -386,18 +403,122 @@ function drawFooter(ctx, plan, info, k) {
  * The tiles of one layer for an image: at the image's zoom, or at the nearest zoom the layer has
  * (clamped to its shallowest and deepest), with the scale to draw them at.
  */
-function layerPlan(plan, bounds, layer) {
+function layerPlan(plan, area, layer) {
   const z = Math.min(layer.maxNativeZoom ?? plan.zoom, Math.max(layer.minNativeZoom ?? 0, plan.zoom));
   if (z === plan.zoom) return { ...plan, scale: 1 };
-  return { ...planSnapshot(bounds, z), scale: 2 ** (plan.zoom - z) };
+  return { ...planSnapshot(area, z), scale: 2 ** (plan.zoom - z) };
 }
+
+/** Draws a layer's tile in the north-up box of the image, moved by (-ox, -oy). */
+function drawTile(ctx, plan, lp, tile, bmp, ox = 0, oy = 0) {
+  if (lp.scale === 1) ctx.drawImage(bmp, tile.dx + lp.left - plan.left - ox, tile.dy + lp.top - plan.top - oy);
+  else {
+    const size = TILE_SIZE * lp.scale;
+    ctx.drawImage(
+      bmp,
+      (tile.dx + lp.left) * lp.scale - plan.left - ox,
+      (tile.dy + lp.top) * lp.scale - plan.top - oy,
+      size,
+      size,
+    );
+  }
+}
+
+/** Blocks a turned image is painted in. */
+const BLOCK = 1024;
+
+/**
+ * Paints the tiles of a part of the image. On a turned image they are first laid north-up, edge to
+ * edge, and turned as one picture: turned one by one, their edges would show as hairlines.
+ * @param {CanvasRenderingContext2D} ctx  drawing in the image's coordinates
+ * @param {any} plan
+ * @param {Array<{ lp: any, opacity: number, tiles: Array<{ tile: any, bmp: ImageBitmap }> }>} layers
+ * @param {{ x: number, y: number, w: number, h: number }} part
+ */
+function paintTiles(ctx, plan, layers, part) {
+  const paint = (target, ox, oy) => {
+    target.imageSmoothingQuality = 'high';
+    for (const { lp, opacity, tiles } of layers) {
+      target.globalAlpha = opacity;
+      for (const { tile, bmp } of tiles) drawTile(target, plan, lp, tile, bmp, ox, oy);
+    }
+    target.globalAlpha = 1;
+  };
+  if (!plan.turn) return paint(ctx, 0, 0);
+
+  const { bearing, x: cx, y: cy } = plan.turn;
+  const middle = rotate({ x: part.x + part.w / 2 - plan.width / 2, y: part.y + part.h / 2 - plan.height / 2 }, bearing);
+  const box = viewExtent({ x: part.w, y: part.h }, bearing);
+  const laid = document.createElement('canvas');
+  laid.width = Math.ceil(box.x) + 6;
+  laid.height = Math.ceil(box.y) + 6;
+  const ox = Math.floor(cx + middle.x - laid.width / 2);
+  const oy = Math.floor(cy + middle.y - laid.height / 2);
+  const flat = laid.getContext('2d');
+  flat.fillStyle = COLORS.missing;
+  flat.fillRect(0, 0, laid.width, laid.height);
+  paint(flat, ox, oy);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(part.x, part.y, part.w, part.h);
+  ctx.clip();
+  ctx.translate(plan.width / 2, plan.height / 2);
+  ctx.rotate((-bearing * Math.PI) / 180);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(laid, ox - cx, oy - cy);
+  ctx.restore();
+  laid.width = 0;
+}
+
+/** What goes over the tiles, and the caption strip. */
+function drawMarks(ctx, job, k) {
+  const { plan } = job;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  drawPolygons(ctx, plan, job.polygons || [], k);
+  if (job.grid) drawGrid(ctx, plan, job.bounds, job.grid, k);
+  if (job.route) drawRoute(ctx, plan, job.points, k);
+  drawTracks(ctx, plan, job.routes || [], k);
+  drawPoints(ctx, plan, job.points, job.describe, k);
+  drawScaleAndNorth(ctx, plan, (job.bounds.north + job.bounds.south) / 2, k);
+  const attribution = [...new Set([job.source, ...(job.overlays || [])].map((l) => l.attribution))].join(' · ');
+  drawFooter(ctx, plan, { ...job.caption, attribution }, k);
+}
+
+async function loadFonts() {
+  await Promise.all(
+    ['600 13px', '500 12px', '400 12px'].map((f) => document.fonts?.load(`${f} 'Plex Hebrew'`, 'אבג abc')),
+  ).catch(() => {});
+  await document.fonts?.load("500 12px 'Plex Mono'", '0123').catch(() => {});
+}
+
+/**
+ * Every tile of an image, by layer. Each layer is at the zoom it has tiles for: an overlay that stops
+ * shallower than the image (labels at 16 under an aerial at 18) is fetched at its deepest zoom and
+ * enlarged, as the map on screen does.
+ */
+function planTiles(job) {
+  const { plan, source, overlays = [] } = job;
+  const layers = [source, ...overlays].map((layer) => ({
+    layer,
+    lp: layerPlan(plan, job.area ?? job.bounds, layer),
+    opacity: layer.opacity ?? 1,
+  }));
+  const all = layers.flatMap((l) => l.lp.tiles.map((tile) => ({ l, tile, bmp: null })));
+  return { layers, all };
+}
+
+/** The loaded tiles of each layer, in layer order so overlays land on top. */
+const loaded = (layers, list) => layers.map((l) => ({ ...l, tiles: list.filter((t) => t.l === l && t.bmp) }));
 
 /**
  * @param {object} job
  * @param {import('../core/layers.js').MapSource} job.source
  * @param {import('../core/layers.js').MapSource[]} job.overlays
  * @param {import('../core/snapshot.js').Plan} job.plan
- * @param {import('../core/snapshot.js').Bounds} job.bounds
+ * @param {import('../core/snapshot.js').Bounds} job.bounds  the north-up bounds of the image
+ * @param {import('../core/snapshot.js').Bounds | import('../core/snapshot.js').Frame} [job.area]  what the
+ *   plan was made of, when it isn't `bounds` (a turned image)
  * @param {Array<{index: number, name: string, lat: number, lon: number}>} job.points
  * @param {Array<{coordinates: Array<[number, number]>}>} job.polygons
  * @param {boolean} job.route  a line between the points, in order
@@ -410,73 +531,140 @@ function layerPlan(plan, bounds, layer) {
  * @returns {Promise<{ canvas: HTMLCanvasElement, failed: number, total: number }>}
  */
 export async function renderSnapshot(job) {
-  const { plan, source, overlays = [] } = job;
+  const { plan } = job;
   const k = scaleFor(plan.width);
   const canvas = document.createElement('canvas');
   canvas.width = plan.width;
   canvas.height = plan.height + footerHeight(plan.width);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas');
-  await Promise.all(
-    ['600 13px', '500 12px', '400 12px'].map((f) => document.fonts?.load(`${f} 'Plex Hebrew'`, 'אבג abc')),
-  ).catch(() => {});
-  await document.fonts?.load("500 12px 'Plex Mono'", '0123').catch(() => {});
+  await loadFonts();
 
   ctx.fillStyle = COLORS.missing;
   ctx.fillRect(0, 0, plan.width, plan.height);
 
-  const layers = [source, ...overlays];
-  // Each layer at the zoom it has tiles for: an overlay that stops shallower than the image (labels at
-  // 16 under an aerial at 18) is fetched at its deepest zoom and enlarged, as the map on screen does.
-  const plans = layers.map((layer) => layerPlan(plan, job.bounds, layer));
-  const total = plans.reduce((sum, lp) => sum + lp.tiles.length, 0);
+  const { layers, all } = planTiles(job);
   let done = 0;
-  // Fetch everything first, then draw in layer order so overlays always land on top.
-  const bitmaps = plans.map((lp) => new Array(lp.tiles.length));
-  const tasks = [];
-  layers.forEach((layer, li) =>
-    plans[li].tiles.forEach((t, ti) =>
-      tasks.push(async () => {
-        bitmaps[li][ti] = await loadTile(layer, t, plans[li].zoom, job.signal);
-      }),
-    ),
+  const failed = await runAll(
+    all.map((t) => async () => {
+      t.bmp = await loadTile(t.l.layer, t.tile, t.l.lp.zoom, job.signal);
+    }),
+    job.signal,
+    () => job.onProgress?.(++done, all.length),
   );
-  const failed = await runAll(tasks, job.signal, () => job.onProgress?.(++done, total));
-  ctx.imageSmoothingQuality = 'high';
-  layers.forEach((_, li) => {
-    const lp = plans[li];
-    plans[li].tiles.forEach((t, ti) => {
-      const bmp = bitmaps[li][ti];
-      if (bmp) {
-        ctx.globalAlpha = layers[li].opacity ?? 1;
-        if (lp.scale === 1) ctx.drawImage(bmp, t.dx, t.dy);
-        else {
-          const size = TILE_SIZE * lp.scale;
-          ctx.drawImage(
-            bmp,
-            (t.dx + lp.left) * lp.scale - plan.left,
-            (t.dy + lp.top) * lp.scale - plan.top,
-            size,
-            size,
-          );
-        }
-        ctx.globalAlpha = 1;
-        bmp.close?.();
-      }
-    });
+  const painted = loaded(layers, all);
+  const step = plan.turn ? BLOCK : Infinity;
+  for (let y = 0; y < plan.height; y += step)
+    for (let x = 0; x < plan.width; x += step)
+      paintTiles(ctx, plan, painted, {
+        x,
+        y,
+        w: Math.min(step, plan.width - x),
+        h: Math.min(step, plan.height - y),
+      });
+  for (const t of all) t.bmp?.close?.();
+
+  drawMarks(ctx, job, k);
+  return { canvas, failed, total: all.length };
+}
+
+/** Rows of a large image drawn at a time (a multiple of 16, for the encoder), and the width of a part. */
+const STRIP = 256;
+const PART = 2048;
+
+/** Lets the page breathe. Not a timer: those slow to one a second in a background tab. */
+const breathe = () =>
+  new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve(undefined);
+    };
+    port2.postMessage(0);
   });
 
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  drawPolygons(ctx, plan, job.polygons || [], k);
-  if (job.grid) drawGrid(ctx, plan, job.bounds, job.grid, k);
-  if (job.route) drawRoute(ctx, plan, job.points, k);
-  drawTracks(ctx, plan, job.routes || [], k);
-  drawPoints(ctx, plan, job.points, job.describe, k);
-  drawScaleAndNorth(ctx, plan, (job.bounds.north + job.bounds.south) / 2, k);
-  const attribution = [...new Set(layers.map((l) => l.attribution))].join(' · ');
-  drawFooter(ctx, plan, { ...job.caption, attribution }, k);
-  return { canvas, failed, total };
+/**
+ * A map image of any size, as a JPEG: drawn and written strip by strip, so neither the canvas limits
+ * nor the memory of a phone hold it back. Tiles load as their strip comes and are let go after it.
+ * @param {Parameters<typeof renderSnapshot>[0]} job
+ * @returns {Promise<{ blob: Blob, failed: number, total: number }>}
+ */
+export async function renderLargeSnapshot(job) {
+  const { plan } = job;
+  const k = scaleFor(plan.width);
+  const height = plan.height + footerHeight(plan.width);
+  const encoder = createJpegEncoder(plan.width, height, 90);
+  const canvas = document.createElement('canvas');
+  canvas.width = PART;
+  canvas.height = STRIP;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('canvas');
+  await loadFonts();
+
+  const { layers, all } = planTiles(job);
+  for (const t of all) {
+    // The rows (and columns) of the image the tile is on, in the image's own pixels.
+    const { lp } = t.l;
+    const r = tileExtent(lp, t.tile);
+    // An unturned layer's own plan starts at a slightly different pixel once enlarged; allow for it.
+    t.rows = [r.y0 * lp.scale - lp.scale - 4, r.y1 * lp.scale + lp.scale + 4];
+    t.cols = [r.x0 * lp.scale - lp.scale - 4, r.x1 * lp.scale + lp.scale + 4];
+  }
+  const waiting = [...all].sort((a, b) => a.rows[0] - b.rows[0]);
+  let live = [];
+  let done = 0;
+  let failed = 0;
+  /** @type {Blob[]} */
+  const parts = [];
+  const strip = new Uint8ClampedArray(plan.width * STRIP * 4);
+
+  try {
+    for (let y = 0; y < height; y += STRIP) {
+      const rows = Math.min(STRIP, height - y);
+      const next = [];
+      while (waiting.length && waiting[0].rows[0] < y + rows) next.push(waiting.shift());
+      live.push(...next);
+      failed += await runAll(
+        next.map((t) => async () => {
+          t.bmp = await loadTile(t.l.layer, t.tile, t.l.lp.zoom, job.signal);
+        }),
+        job.signal,
+        () => job.onProgress?.(++done, all.length),
+      );
+
+      for (let x = 0; x < plan.width; x += PART) {
+        const w = Math.min(PART, plan.width - x);
+        const mapRows = Math.min(rows, plan.height - y);
+        ctx.save();
+        ctx.translate(-x, -y);
+        ctx.fillStyle = COLORS.missing;
+        ctx.fillRect(x, y, w, rows);
+        const here = live.filter((t) => t.cols[0] < x + w && t.cols[1] > x);
+        if (mapRows > 0) paintTiles(ctx, plan, loaded(layers, here), { x, y, w, h: mapRows });
+        drawMarks(ctx, job, k);
+        ctx.restore();
+        const { data } = ctx.getImageData(0, 0, w, rows);
+        for (let r = 0; r < rows; r++) strip.set(data.subarray(r * w * 4, (r + 1) * w * 4), (r * plan.width + x) * 4);
+      }
+      live = live.filter((t) => {
+        if (t.rows[1] > y + rows) return true;
+        t.bmp?.close?.();
+        return false;
+      });
+      // A few rows at a time, so that the page doesn't freeze.
+      for (let r = 0; r < rows; r += 64) {
+        const n = Math.min(64, rows - r);
+        parts.push(new Blob([encoder.add(strip.subarray(r * plan.width * 4, (r + n) * plan.width * 4), n)]));
+        await breathe();
+        if (job.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      }
+    }
+  } finally {
+    for (const t of all) t.bmp?.close?.();
+    canvas.width = 0;
+  }
+  parts.push(new Blob([encoder.finish()]));
+  return { blob: new Blob(parts, { type: 'image/jpeg' }), failed, total: all.length };
 }
 
 /** @returns {Promise<Blob>} */

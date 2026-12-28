@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import {
   MAX_PIXELS,
   MAX_SIDE,
+  MAX_LARGE_PIXELS,
   boundsFrom,
   defaultQuality,
+  frameBounds,
+  fromImage,
   gridLines,
   metersPerPixel,
   niceLength,
@@ -66,13 +69,14 @@ test('a plan covers the area with whole tiles', () => {
 test('quality options respect canvas limits and the source depth', () => {
   const source = { maxNativeZoom: 19 };
   const options = qualityOptions(AREA, source, 15, 200);
-  assert.ok(options.length >= 1 && options.length <= 4);
-  assert.equal(options.at(-1).name, 'מקסימלית');
-  for (const o of options) {
+  const usual = options.filter((o) => !o.large);
+  assert.ok(usual.length >= 1 && usual.length <= 4);
+  assert.equal(usual.at(-1).name, 'מקסימלית');
+  for (const o of usual) {
     assert.ok(o.zoom <= 19);
     assert.ok(o.width <= MAX_SIDE && o.height + 200 <= MAX_SIDE && o.width * (o.height + 200) <= MAX_PIXELS);
   }
-  for (let i = 1; i < options.length; i++) assert.ok(options[i].zoom === options[i - 1].zoom + 1);
+  for (let i = 1; i < usual.length; i++) assert.ok(usual[i].zoom === usual[i - 1].zoom + 1);
   assert.equal(defaultQuality(options, 15).zoom, 16);
 });
 
@@ -84,8 +88,8 @@ test('a source with shallow tiles is not offered deeper zooms', () => {
 test('a very large area still gets an option, at a lower zoom', () => {
   const big = { south: 29.5, north: 33.3, west: 34.2, east: 35.9 };
   const options = qualityOptions(big, { maxNativeZoom: 19 }, 14);
-  assert.ok(options.length >= 1);
-  for (const o of options) assert.ok(o.width * o.height <= MAX_PIXELS);
+  assert.ok(options.some((o) => !o.large));
+  for (const o of options.filter((x) => !x.large)) assert.ok(o.width * o.height <= MAX_PIXELS);
 });
 
 test('scale bar lengths are round', () => {
@@ -130,4 +134,69 @@ test('quality options never go shallower than the tiles of the map', () => {
   const bounds = { north: 31.8, south: 31.75, west: 35.18, east: 35.24 };
   const zooms = qualityOptions(bounds, { maxNativeZoom: 18, minNativeZoom: 14 }, 11).map((o) => o.zoom);
   assert.ok(zooms.length && zooms.every((z) => z >= 14 && z <= 18), String(zooms));
+});
+
+test('full quality: the deepest zoom of the map, past the canvas limits, never the default', () => {
+  const options = qualityOptions(AREA, { maxNativeZoom: 19 }, 15, 200);
+  const full = options.at(-1);
+  assert.equal(full.name, 'מלאה');
+  assert.equal(full.zoom, 19);
+  assert.ok(full.large && !full.tooBig);
+  assert.ok(full.width * full.height > MAX_PIXELS);
+  assert.ok(!defaultQuality(options, 20).large);
+});
+
+test('full quality that fits a canvas is an ordinary choice', () => {
+  const full = qualityOptions(AREA, { maxNativeZoom: 16 }, 15, 200).at(-1);
+  assert.equal(full.name, 'מלאה');
+  assert.ok(!full.large);
+});
+
+test('full quality too big to write: offered as such, after the deepest that can be written', () => {
+  const area = { south: 31.6, north: 31.8, west: 35.0, east: 35.25 };
+  const options = qualityOptions(area, { maxNativeZoom: 20 }, 13, 200);
+  const [large, full] = options.slice(-2);
+  assert.ok(full.tooBig && full.zoom === 20);
+  assert.ok(large.large && !large.tooBig && large.zoom < 20);
+  assert.ok(large.width * large.height <= MAX_LARGE_PIXELS);
+});
+
+const FRAME = { lat: 31.77, lon: 35.21, bearing: 60, width: 0.02, height: 0.03 };
+
+test('a turned plan: its bearing is at the top, and its size is that of the frame', () => {
+  const plan = planSnapshot(FRAME, 16);
+  assert.equal(plan.width, Math.round(0.02 * 65536));
+  assert.equal(plan.height, Math.round(0.03 * 65536));
+  const c = toImage(plan, FRAME.lat, FRAME.lon);
+  near(c.x, plan.width / 2, 1e-6);
+  near(c.y, plan.height / 2, 1e-6);
+  // Going 60 degrees from north goes straight up the image.
+  const step = 0.001;
+  const up = toImage(
+    plan,
+    FRAME.lat + step * Math.cos(Math.PI / 3) * Math.cos((FRAME.lat * Math.PI) / 180),
+    FRAME.lon + step * Math.sin(Math.PI / 3),
+  );
+  near(up.x, plan.width / 2, 0.1);
+  assert.ok(up.y < plan.height / 2 - 40);
+  const back = fromImage(plan, up.x, up.y);
+  near(back.lon, FRAME.lon + step * Math.sin(Math.PI / 3), 1e-9);
+});
+
+test('a turned plan has the tiles under every part of it, and none it can do without', () => {
+  const plan = planSnapshot(FRAME, 17);
+  const has = new Set(plan.tiles.map((t) => `${t.x}/${t.y}`));
+  const used = new Set();
+  for (let i = 0; i <= 60; i++)
+    for (let j = 0; j <= 60; j++) {
+      const ll = fromImage(plan, (plan.width * i) / 60, (plan.height * j) / 60);
+      const p = project(ll.lat, ll.lon, 17);
+      const key = `${Math.floor(p.x / 256)}/${Math.floor(p.y / 256)}`;
+      assert.ok(has.has(key), key);
+      used.add(key);
+    }
+  assert.ok(plan.tiles.length <= used.size + 14, `${plan.tiles.length} for ${used.size}`);
+  const b = frameBounds(FRAME);
+  const corner = fromImage(plan, 0, 0);
+  assert.ok(corner.lat >= b.south && corner.lat <= b.north && corner.lon >= b.west && corner.lon <= b.east);
 });

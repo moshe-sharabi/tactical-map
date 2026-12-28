@@ -1160,12 +1160,15 @@ function initMap() {
       edit((ed) => (ed.overrides[key] = { ...ed.overrides[key], lat, lon }));
       toast('המיקום עודכן');
     },
-    onSnapshot: (bounds, viewZoom) => {
+    onSnapshot: (bounds, viewZoom, frame) => {
       const format = getFormat(settings.format);
       // Links make poor map labels; label points in decimal degrees instead.
       const describe = format.id === 'google' || format.id === 'waze' ? getFormat('wgs84').format : format.format;
       openSnapshotSheet({
         bounds,
+        frame,
+        bearingText,
+        onArea: (area) => map.outline(area),
         viewZoom,
         map: map.snapshotContext(),
         points: state.points,

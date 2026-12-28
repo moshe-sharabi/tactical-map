@@ -420,8 +420,8 @@ test('map image: an overlay that stops shallower than the image is enlarged, not
   await page.locator('[data-map="snapshot"]').click();
   await page.getByRole('button', { name: 'סביב הנקודות' }).click();
   const sheet = page.locator('#sheet');
-  // The deepest quality: deeper than the names layer's tiles (zoom 16).
-  await sheet.locator('input[name="quality"]').last().check();
+  // The deepest quality drawn on one canvas: deeper than the names layer's tiles (zoom 16).
+  await sheet.locator('.choice-list label', { hasText: 'מקסימלית' }).locator('input').check();
   const requested = [];
   page.on('request', (r) => requested.push(r.url()));
   const download = page.waitForEvent('download');
